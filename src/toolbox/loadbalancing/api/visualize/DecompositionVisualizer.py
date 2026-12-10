@@ -137,7 +137,9 @@ def plot_decomposition(
 
     number_of_trees = max(int(tree.number_of_subtrees), 1)
     colours = plt.get_cmap(_COLOUR_MAP).colors
-    colour_map = ListedColormap([colours[i % len(colours)] for i in range(number_of_trees)])
+    colour_map = ListedColormap(
+        [colours[i % len(colours)] for i in range(number_of_trees)]
+    )
     norm = BoundaryNorm(np.arange(-0.5, number_of_trees + 0.5), number_of_trees)
 
     leaves = _leaf_masks_and_owners(tree)
@@ -149,12 +151,24 @@ def plot_decomposition(
             (0, "slice x = centre", ("y", "z")),
         ]
         figure = plt.figure(figsize=(20, 15))
-        grid = figure.add_gridspec(3, 4, width_ratios=[1, 1, 1, 1.3], height_ratios=[1, 0.9, 0.9])
+        grid = figure.add_gridspec(
+            3, 4, width_ratios=[1, 1, 1, 1.3], height_ratios=[1, 0.9, 0.9]
+        )
         axes = [figure.add_subplot(grid[0, i]) for i in range(4)]
         topology_axes = figure.add_subplot(grid[1, :])
         for axis_id, (axis, name, labels) in enumerate(panels):
             polygons, owners = _slice_polygons(leaves, tree, axis)
-            _draw(axes[axis_id], polygons, owners, colour_map, norm, tree, [a for a in range(3) if a != axis], labels, name)
+            _draw(
+                axes[axis_id],
+                polygons,
+                owners,
+                colour_map,
+                norm,
+                tree,
+                [a for a in range(3) if a != axis],
+                labels,
+                name,
+            )
         bar_axes = axes[3]
     else:
         figure = plt.figure(figsize=(11, 15))
@@ -162,15 +176,37 @@ def plot_decomposition(
         axes = [figure.add_subplot(grid[0, i]) for i in range(2)]
         topology_axes = figure.add_subplot(grid[1, :])
         polygons, owners = _2d_polygons(leaves, tree)
-        _draw(axes[0], polygons, owners, colour_map, norm, tree, [0, 1], ("x", "y"), "mesh")
+        _draw(
+            axes[0],
+            polygons,
+            owners,
+            colour_map,
+            norm,
+            tree,
+            [0, 1],
+            ("x", "y"),
+            "mesh",
+        )
         bar_axes = axes[1]
 
     counts = np.asarray(tree._split_pattern, dtype=float)
     if counts.size == 0:
         counts = np.zeros(1)
-    bar_axes.bar(range(len(counts)), counts, color=[colour_map(i) for i in range(len(counts))], edgecolor="black", linewidth=0.4)
+    bar_axes.bar(
+        range(len(counts)),
+        counts,
+        color=[colour_map(i) for i in range(len(counts))],
+        edgecolor="black",
+        linewidth=0.4,
+    )
     optimum = counts.sum() / len(counts)
-    bar_axes.axhline(optimum, color="black", linestyle="--", linewidth=1, label=f"optimum {optimum:.0f}")
+    bar_axes.axhline(
+        optimum,
+        color="black",
+        linestyle="--",
+        linewidth=1,
+        label=f"optimum {optimum:.0f}",
+    )
     bar_axes.set_xlabel("tree")
     bar_axes.set_ylabel("leaf cells")
     bar_axes.set_title(
@@ -182,7 +218,9 @@ def plot_decomposition(
 
     _draw_topology(topology_axes, tree, colour_map)
     spacetree_axes = figure.add_subplot(grid[2, :])
-    _draw_spacetree(spacetree_axes, tree, colour_map, maximum_number_of_fully_drawn_levels)
+    _draw_spacetree(
+        spacetree_axes, tree, colour_map, maximum_number_of_fully_drawn_levels
+    )
 
     figure.suptitle(
         (title + "\n" if title else "")
@@ -204,8 +242,12 @@ def _draw(ax, polygons, owners, colour_map, norm, tree, axes, labels, name):
     from matplotlib.collections import PolyCollection
 
     collection = PolyCollection(
-        polygons, array=np.asarray(owners), cmap=colour_map, norm=norm,
-        edgecolors="black", linewidths=0.15,
+        polygons,
+        array=np.asarray(owners),
+        cmap=colour_map,
+        norm=norm,
+        edgecolors="black",
+        linewidths=0.15,
     )
     ax.add_collection(collection)
     lo = [tree._domain_offset[a] for a in axes]
@@ -282,19 +324,38 @@ def _draw_topology(ax, tree, colour_map):
         x0, y0 = position[parent], -depth[parent]
         x1, y1 = position[subtree], -depth[subtree]
         ax.annotate(
-            "", xy=(x1, y1), xytext=(x0, y0),
+            "",
+            xy=(x1, y1),
+            xytext=(x0, y0),
             arrowprops=dict(arrowstyle="-|>", color="grey", shrinkA=14, shrinkB=14),
         )
         ax.text(
-            0.5 * (x0 + x1), 0.5 * (y0 + y1), str(handed_over[subtree]),
-            fontsize=7, ha="center", va="center", color="dimgrey",
+            0.5 * (x0 + x1),
+            0.5 * (y0 + y1),
+            str(handed_over[subtree]),
+            fontsize=7,
+            ha="center",
+            va="center",
+            color="dimgrey",
             bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.85),
         )
     for node, x in position.items():
-        ax.scatter([x], [-depth[node]], s=900, color=colour_map(node), edgecolors="black", zorder=3)
+        ax.scatter(
+            [x],
+            [-depth[node]],
+            s=900,
+            color=colour_map(node),
+            edgecolors="black",
+            zorder=3,
+        )
         ax.text(
-            x, -depth[node], f"{node}\n{counts[node] if node < len(counts) else 0}",
-            ha="center", va="center", fontsize=8, zorder=4,
+            x,
+            -depth[node],
+            f"{node}\n{counts[node] if node < len(counts) else 0}",
+            ha="center",
+            va="center",
+            fontsize=8,
+            zorder=4,
         )
     ax.set_title(
         "tree topology: tree (top) and its leaf cells (bottom); edge label = cells handed over by the split",
@@ -329,7 +390,9 @@ def _spacetree_colours(tree):
         order = tuple(range(0, 2 * dimension, 2)) + tuple(range(1, 2 * dimension, 2))
         shape = (n,) * dimension + (3**dimension,)
         child_exists = exists[level + 1].reshape(blocks).transpose(order).reshape(shape)
-        child_colour = colours[level + 1].reshape(blocks).transpose(order).reshape(shape)
+        child_colour = (
+            colours[level + 1].reshape(blocks).transpose(order).reshape(shape)
+        )
         lowest = np.where(child_exists, child_colour, np.iinfo(int).max).min(axis=-1)
         highest = np.where(child_exists, child_colour, _MIXED).max(axis=-1)
         refined = child_exists.any(axis=-1)
@@ -394,9 +457,7 @@ def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
             positions = []
             for _, child in sorted(children):
                 child_colour = int(colours[level][child])
-                positions.append(
-                    (place(level + 1, child, child_colour), child_colour)
-                )
+                positions.append((place(level + 1, child, child_colour), child_colour))
             x = 0.5 * (positions[0][0] + positions[-1][0])
             for p, child_colour in positions:
                 edges.append([(x, -level), (p, -level - 1)])
@@ -412,9 +473,7 @@ def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
         return x
 
     level_zero = colours[0][exists[0]]
-    root_colour = (
-        int(level_zero[0]) if (level_zero == level_zero[0]).all() else _MIXED
-    )
+    root_colour = int(level_zero[0]) if (level_zero == level_zero[0]).all() else _MIXED
     place(0, (0,) * dimension, root_colour)
 
     # Marker area in points^2: as wide as the slots below the node, within limits
@@ -436,15 +495,27 @@ def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
     )
     for x, level, colour in ellipses:
         ax.text(
-            x, -level - 0.1, "...", rotation=90, ha="center", va="top",
-            fontsize=11, fontweight="bold", color=colour_map(colour),
+            x,
+            -level - 0.1,
+            "...",
+            rotation=90,
+            ha="center",
+            va="top",
+            fontsize=11,
+            fontweight="bold",
+            color=colour_map(colour),
         )
 
     depth = max(level for _, level, _, _ in nodes)
     for level in range(depth + 1):
         ax.text(
-            -0.005, -level, f"level {level}", transform=ax.get_yaxis_transform(),
-            ha="right", va="center", fontsize=8,
+            -0.005,
+            -level,
+            f"level {level}",
+            transform=ax.get_yaxis_transform(),
+            ha="right",
+            va="center",
+            fontsize=8,
         )
     ax.set_xlim(-1, max(next_slot[0], 1))
     ax.set_ylim(-depth - 0.7, 0.5)
