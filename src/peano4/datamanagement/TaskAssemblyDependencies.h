@@ -13,43 +13,41 @@
 
 namespace peano4 {
   namespace datamanagement {
+    /**
+     * Task numbers of the task graph assembly
+     *
+     * The task graph compiler peano4.api.taskgraph.compiler.TaskGraphAssembly
+     * wraps the six events touchVertexFirstTime(), touchVertexLastTime(),
+     * touchFaceFirstTime(), touchFaceLastTime(), touchCellFirstTime() and
+     * touchCellLastTime() of an action set into tasks. Each entity (vertex,
+     * face, cell) reserves two task numbers per wrapped action set in its
+     * first touch: one for the task of the first and one for the task of the
+     * last event. The routines here assemble the in-dependencies of these
+     * tasks from the numbers which the entities hold, so the generated code
+     * only has to call them. All routines ignore numbers which are
+     * tarch::multicore::TaskEnumerator::NoNumber.
+     *
+     * ## Dependencies
+     *
+     * - Within an entity: The tasks of the wrapped action sets follow each
+     *   other (latestTask()), and the last task depends on the first task.
+     * - Parent to child (multiscale): The first task of an entity depends
+     *   on the first tasks of the coarse entities which it is interpolated
+     *   from.
+     * - Child to parent (multiscale): A fine entity writes the number of its
+     *   last task into its coarse entity (index within the parent, see
+     *   getIndexWithinParentFace()). It does so in its first touch, as the
+     *   coarse entity's last touch is invoked after all fine entities have
+     *   been visited, but the fine entity's last task is spawned only
+     *   afterwards. The coarse entity's last task depends on these numbers.
+     * - Across entities of one level: The first task of a cell depends on
+     *   the first tasks of its faces and vertices, the first task of a face
+     *   on the first tasks of its vertices. The cell writes the number of
+     *   its latest task into the vertices and faces around it (index
+     *   getIndexOfCellAroundVertex() and getIndexOfCellAroundFace()). The
+     *   last task of the vertex and of the face depends on these numbers.
+     */
     namespace taskassembly {
-      /**
-       * @page peano4_datamanagement_TaskAssemblyDependencies Task numbers of
-       * the task graph assembly
-       *
-       * The task graph compiler peano4.api.taskgraph.compiler.TaskGraphAssembly
-       * wraps the six events touchVertexFirstTime(), touchVertexLastTime(),
-       * touchFaceFirstTime(), touchFaceLastTime(), touchCellFirstTime() and
-       * touchCellLastTime() of an action set into tasks. Each entity (vertex,
-       * face, cell) reserves two task numbers per wrapped action set in its
-       * first touch: one for the task of the first and one for the task of the
-       * last event. The routines here assemble the in-dependencies of these
-       * tasks from the numbers which the entities hold, so the generated code
-       * only has to call them. All routines ignore numbers which are
-       * tarch::multicore::TaskEnumerator::NoNumber.
-       *
-       * ## Dependencies
-       *
-       * - Within an entity: The tasks of the wrapped action sets follow each
-       *   other (latestTask()), and the last task depends on the first task.
-       * - Parent to child (multiscale): The first task of an entity depends
-       *   on the first tasks of the coarse entities which it is interpolated
-       *   from.
-       * - Child to parent (multiscale): A fine entity writes the number of its
-       *   last task into its coarse entity (index within the parent, see
-       *   getIndexWithinParentFace()). It does so in its first touch, as the
-       *   coarse entity's last touch is invoked after all fine entities have
-       *   been visited, but the fine entity's last task is spawned only
-       *   afterwards. The coarse entity's last task depends on these numbers.
-       * - Across entities of one level: The first task of a cell depends on
-       *   the first tasks of its faces and vertices, the first task of a face
-       *   on the first tasks of its vertices. The cell writes the number of
-       *   its latest task into the vertices and faces around it (index
-       *   getIndexOfCellAroundVertex() and getIndexOfCellAroundFace()). The
-       *   last task of the vertex and of the face depends on these numbers.
-       */
-
       /**
        * The one task enumerator of all task numbers of the task graph assembly
        *

@@ -18,7 +18,7 @@
 #
 # "Best case" is the number of trees with the shortest summed time of the 11 time
 # step sweeps in the study of 7 Dec 2026 (fv, fusion compiler, 224 threads on gi001,
-# the hardcoded load balancing decomposing the stored mesh, i.e. --mesh-file;
+# the offline load balancing decomposing the stored mesh, i.e. --mesh-file;
 # runs-mesh/results.csv in /cosma/apps/dp004/frmh84/tmp/sbh-lb-12h). Single runs: the
 # differences between the strategies at the optimum are of the order of the noise.
 #
