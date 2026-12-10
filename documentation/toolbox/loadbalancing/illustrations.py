@@ -247,12 +247,10 @@ def flowchart_picture():
     sizes_row = row(12.7, [
         ("equidistant_splitting()", "same number of leaves"),
         ("quantised_splitting()", "pass 1: complete subtrees"),
+        ("level_wise_bottom_up_splitting()", "finest level first"),
     ], green, 3.6)
     leaves_row = row(11.0, [
-        ("traversal = sfc", "along the curve"),
-        ("traversal = bfs", "level by level"),
-        ("bfs_finest_first", "finest level first"),
-        ("traversal = dfs", "depth first"),
+        ("split_tree()", "along the curve"),
     ], green, 3.1)
     hierarchy = row(9.5, [("Hierarchy optimisation", "enable_optimize_hierarchy=True")], green, 5.6, True)
     roots = row(8.0, [("Bottom-up propagation", "pass 2: bottom_up_propagation=True")], green, 5.6, True)
@@ -374,13 +372,13 @@ def sizes_picture():
 
 
 def leaf_distribution_picture():
-    """! The four traversals which hand the leaves out"""
-    figure, axes = plt.subplots(1, 4, figsize=(18, 4.8))
-    for ax, traversal in zip(axes, ["sfc", "bfs", "bfs_finest_first", "dfs"]):
+    """! The leaves along the curve and level by level"""
+    figure, axes = plt.subplots(1, 2, figsize=(10, 4.8))
+    splittings = [Decomposition.equidistant_splitting, Decomposition.level_wise_bottom_up_splitting]
+    for ax, splitting in zip(axes, splittings):
         tree = adaptive_tree()
-        decomposition = Decomposition.equidistant_splitting(tree, number_of_subtrees=6)
-        SplitTrees.split_tree(tree, decomposition=decomposition, traversal=traversal)
-        draw_leaves(ax, tree, f'traversal="{traversal}"\n6 trees, leaves per tree {[int(c) for c in tree._split_pattern]}', 6)
+        SplitTrees.split_tree(tree, decomposition=splitting(tree, number_of_subtrees=6))
+        draw_leaves(ax, tree, f'{splitting.__name__}()\n6 trees, leaves per tree {[int(c) for c in tree._split_pattern]}', 6)
         ax.title.set_fontsize(8)
     figure.tight_layout()
     figure.savefig(picture("leaf-distribution"), dpi=110, bbox_inches="tight")
@@ -393,7 +391,7 @@ def bottom_up_picture():
     for row, propagate in enumerate([False, True]):
         tree = regular_tree()
         decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=5, dimension=2, maximum_imbalance=0.3)
-        SplitTrees.split_tree(tree, decomposition=decomposition, traversal="sfc", bottom_up_propagation=propagate)
+        SplitTrees.split_tree(tree, decomposition=decomposition, bottom_up_propagation=propagate)
         draw_levels(axes[row], tree, "after the distribution of the leaves" if not propagate else "after bottom_up_propagation()")
     figure.suptitle("All cells of a regular 2d mesh (729 leaves), five trees. Inner cells of one tree's leaves become its root cells", fontsize=10)
     figure.tight_layout()
@@ -411,7 +409,7 @@ def multiscale_picture():
         sizes = [36, 45] * 8
         decomposition = [729 - sum(sizes)] + sizes
         SplitTrees.split_tree(
-            tree, decomposition=decomposition, traversal="sfc",
+            tree, decomposition=decomposition,
             bottom_up_propagation=True, multiscale_tree_topology=multiscale,
         )
         plan = SplitPlan.extract_split_plan(tree)
@@ -434,7 +432,7 @@ def renumber_picture():
     figure, axes = plt.subplots(1, 3, figsize=(15, 5))
     tree = regular_tree()
     sizes = [36, 45] * 8
-    SplitTrees.split_tree(tree, decomposition=[729 - sum(sizes)] + sizes, traversal="sfc")
+    SplitTrees.split_tree(tree, decomposition=[729 - sum(sizes)] + sizes)
     MultiscaleTreeTopology.multiscale_tree_topology(tree)
     draw_leaves(axes[0], tree, "after multiscale_tree_topology():\nthe numbers of the distribution of the leaves", 17, label_trees=True)
     mapping = SplitPlan.renumber_in_issue_order(tree)
@@ -455,7 +453,7 @@ def split_plan_picture():
     for ax, early in zip(axes, [False, True]):
         tree = adaptive_tree()
         decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12, dimension=2)
-        SplitTrees.split_tree(tree, decomposition=decomposition, traversal="sfc", bottom_up_propagation=early)
+        SplitTrees.split_tree(tree, decomposition=decomposition, bottom_up_propagation=early)
         configuration, _ = Hardcoded.create_constructor_initialisation_string(
             tree, list(range(1, 12)), early_forks=early
         )
@@ -489,7 +487,7 @@ def tree_visualiser_picture():
     from toolbox.loadbalancing.api.visualize.TreeVisualizer import TreeVisualizer
 
     tree = regular_tree(2, "tree-visualiser")
-    SplitTrees.split_tree(tree, decomposition=Decomposition.equidistant_splitting(tree, number_of_subtrees=3), traversal="sfc")
+    SplitTrees.split_tree(tree, decomposition=Decomposition.equidistant_splitting(tree, number_of_subtrees=3))
     with tempfile.TemporaryDirectory() as work:
         TreeVisualizer(tree, 2, filename=os.path.join(work, "tree"))
         shutil.copy(os.path.join(work, "tree.png"), picture("tree-visualiser"))
@@ -502,7 +500,7 @@ def logger_pictures():
         for name, propagate in [("logger-leaves-only", False), ("logger-bottom-up", True)]:
             tree = adaptive_tree("adaptive-mesh")
             decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12, dimension=2)
-            SplitTrees.split_tree(tree, decomposition=decomposition, traversal="sfc", bottom_up_propagation=propagate)
+            SplitTrees.split_tree(tree, decomposition=decomposition, bottom_up_propagation=propagate)
             Hardcoded.create_constructor_initialisation_string(
                 tree, list(range(1, 12)), visualisation_file=picture(name)
             )

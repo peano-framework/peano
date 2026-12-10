@@ -5,8 +5,6 @@ import yaml
 from ..Tree import Tree
 from .Utils import no_split_result
 
-from .SFC import Peano_to_Cartesian_2d
-from .SFC import Peano_to_Cartesian_3d
 from .LeavesAlongSFC import distribute_leaves_along_sfc
 from .BottomUpPropagation import bottom_up_propagation as _bottom_up_propagation
 from .MultiscaleTreeTopology import (
@@ -18,7 +16,6 @@ from .SplitPlan import renumber_in_issue_order
 def split_tree(
     peano_tree: Tree,
     decomposition,
-    traversal: str = "bfs_finest_first",
     enable_propagate_bottom_up: bool = False,
     enable_optimize_hierarchy: bool = False,
     require_all_children_for_hierarchy_optimization: bool = True,
@@ -33,7 +30,8 @@ def split_tree(
     Split a tree using a staged load-balancing workflow.
 
     Stages:
-    1. distribute_leaves_bottom_up() or distribute_leaves_top_down(): Redistribute leaf nodes across subtrees.
+    1. distribute_leaves_along_sfc(): Hand the leaves out to the subtrees depth-first
+       along the Peano space-filling curve. This is the only traversal order.
     2. _propagate_bottom_up(): Propagate subtree ownership to internal nodes.
     3. _optimize_hierarchy() (optional): Further reduce split complexity by
        promoting complete child sets up the hierarchy.
@@ -43,15 +41,6 @@ def split_tree(
     Args:
         peano_tree: Tree to split (modified in place).
         number_of_subtrees: Total number of subtrees to create.
-        traversal: Stage I traversal strategy. Supported values:
-            - "bfs": level-order leaf collection
-            - "bfs_finest_first": level-order leaf collection within each level,
-              but levels processed from finest to coarsest
-            - "dfs": depth-first leaf collection
-            - "sfc": chunks of the Peano curve in the order in which Peano forks the trees: tree j > 0
-              gets the jth chunk, tree 0 keeps the tail. The chunks end between the cells of the finest complete level,
-              i.e. the trees of an adaptive mesh consist of whole cells of the regular mesh
-              (LeavesAlongSFC.distribute_leaves_along_sfc()).
         enable_propagate_bottom_up: If True, enable Stage II bottom-up subtree
             propagation after leaf redecomposition.
         enable_optimize_hierarchy: If True, enable Stage III hierarchical
@@ -65,8 +54,7 @@ def split_tree(
             descendants if all of them agree (second pass of the quantised decomposition, see
             BottomUpPropagation.bottom_up_propagation()). The trees then fork as soon as the mesh has
             reached the level of their root cells (create_constructor_initialisation_string(), `early_forks`),
-            and the trees are numbered in the order of issue. Use the traversal "sfc" so that the plan
-            matches what Peano hands out.
+            and the trees are numbered in the order of issue.
         multiscale_tree_topology: If True, additionally fuse the partitions into a multiscale tree topology of trees which fork
             one coarse cell and split again (third pass, MultiscaleTreeTopology.multiscale_tree_topology()).
         require_all_children_for_hierarchy_optimization: Stage III guard for
@@ -98,33 +86,11 @@ def split_tree(
 
 
     """
-    traversal_mode = traversal.lower()
-    if traversal_mode == "sfc":
-        has_leaves_to_split, moved_nodes = distribute_leaves_along_sfc(
-            peano_tree, decomposition=decomposition, periodic_BC=periodic_BC
-        )
-    elif traversal_mode == "bfs":
-        has_leaves_to_split, moved_nodes = distribute_leaves_bottom_up(
-            peano_tree,
-            decomposition=decomposition,
-            finest_level_first=False,
-            periodic_BC=periodic_BC,
-        )
-    elif traversal_mode == "bfs_finest_first":
-        has_leaves_to_split, moved_nodes = distribute_leaves_bottom_up(
-            peano_tree,
-            decomposition=decomposition,
-            finest_level_first=True,
-            periodic_BC=periodic_BC,
-        )
-    elif traversal_mode == "dfs":
-        has_leaves_to_split, moved_nodes = distribute_leaves_top_down(
-            peano_tree, decomposition=decomposition, periodic_BC=periodic_BC
-        )
-    else:
-        raise ValueError(
-            f"Unsupported traversal '{traversal}'. Use 'bfs', 'bfs_finest_first', 'dfs' or 'sfc'."
-        )
+    has_leaves_to_split, moved_nodes = distribute_leaves_along_sfc(
+        peano_tree,
+        decomposition=decomposition,
+        periodic_BC=periodic_BC,
+    )
 
     if not has_leaves_to_split:
         return no_split_result("No leaf nodes found in subtree 0 to split.")
@@ -166,350 +132,6 @@ def split_tree(
     #    )
 
     # return ("", "")
-
-
-def _is_along_periodic_boundary(level: int, coordinates, periodic_BC) -> bool:
-    """
-    Does a cell touch a periodic boundary?
-
-    Args:
-        level: Level of the cell (0-based w.r.t. the API tree arrays).
-        coordinates: Integer coordinates of the cell on this level.
-        periodic_BC: One flag per axis, or None if there are no periodic
-            boundaries.
-    """
-    if periodic_BC is None:
-        return False
-    size = 3 ** (level + 1)
-    return any(
-        is_periodic and (coordinate == 0 or coordinate == size - 1)
-        for coordinate, is_periodic in zip(coordinates, periodic_BC)
-    )
-
-
-def _assign_leaves(
-    peano_tree: Tree, leaf_nodes, decomposition, periodic_BC=None
-) -> list[int]:
-    """
-    Assign leaves to subtrees in the order given
-
-    Leaves along periodic boundaries stay on subtree 0 and count towards its
-    share, as Peano never hands over such cells. The remaining leaves are
-    handed out in the order of leaf_nodes: Subtree 0 gets the first ones until
-    its share is reached, then subtree 1, and so forth.
-
-    Args:
-        peano_tree: Tree to update (modified in place).
-        leaf_nodes: Leaves as (level, a, b) or (level, a, b, c) tuples.
-        decomposition: Number of leaves per subtree.
-        periodic_BC: One flag per axis, or None.
-
-    Returns:
-        Number of leaves per subtree.
-    """
-
-    def assign(leaf, subtree):
-        level, *coordinates = leaf
-        if peano_tree._dimension == 2:
-            a, b = coordinates
-            peano_tree._tree_arrays[level][a][b] = (1, subtree)
-        else:
-            a, b, c = coordinates
-            peano_tree._tree_arrays[level][a][b][c] = (1, subtree)
-
-    moved_nodes = [0] * len(decomposition)
-    remaining_leaves = []
-    for leaf in leaf_nodes:
-        if _is_along_periodic_boundary(leaf[0], leaf[1:], periodic_BC):
-            assign(leaf, 0)
-            moved_nodes[0] += 1
-        else:
-            remaining_leaves.append(leaf)
-
-    current_subtree = 0
-    for leaf in remaining_leaves:
-        while (
-            moved_nodes[current_subtree] >= decomposition[current_subtree]
-            and current_subtree < len(decomposition) - 1
-        ):
-            current_subtree += 1
-        assign(leaf, current_subtree)
-        moved_nodes[current_subtree] += 1
-
-    return moved_nodes
-
-
-def distribute_leaves_bottom_up(
-    peano_tree: Tree,
-    decomposition,
-    finest_level_first: bool = False,
-    periodic_BC: list[bool] | None = None,
-) -> tuple[bool, list[int]]:
-    """
-    Stage I: BFS-style leaf redecomposition over Peano SFC order.
-
-    This strategy runs through the mesh level by level. It first assigns all
-    leaves on the finest level to partitions, then the leaves on the next
-    coarser level, and so forth. Within each level, cells are visited in
-    Peano space-filling-curve order, so the redecomposition follows the same
-    ordering as the SFC traversal used elsewhere in the load-balancing API.
-
-    @image html PeanoSFC.png
-
-    The goal is to keep the finest-mesh cells contiguous while respecting the
-    hierarchical tree structure. In practice, that makes the routine well
-    suited for solvers that spend most of their work on the finest cells, such
-    as limiter-based or multigrid-style workflows.
-
-    The lexicographic order that used to be documented here now lives in
-    `strategies/Lexicographic.py`; this function intentionally uses Peano SFC
-    order instead.
-
-    Leaf definition:
-    - Any existing cell on the finest level, or
-    - Any existing coarser-level cell with no children on the next level.
-
-    Args:
-        peano_tree: Tree to update (modified in place).
-        number_of_subtrees: Total number of subtrees to create.
-        finest_level_first: If `False` (default), process levels from coarsest
-            to finest (`0..max_level-1`). If `True`, process levels from finest
-            to coarsest while keeping BFS order inside each level.
-
-    Returns:
-        A tuple `(has_leaves_to_split, moved_nodes_per_subtree)`:
-        - `has_leaves_to_split`: `False` if no eligible leaves were found.
-        - `moved_nodes_per_subtree`: Per-subtree counts of reassigned leaves.
-
-    Notes:
-        - Only leaves in subtree 0 are redistributed.
-        - Node existence flags (`weight`) are preserved.
-        - This stage does not update non-leaf assignments.
-    """
-    # Collect all leaf nodes (at all levels) that belong to subtree 0.
-    # The level sweep can be either coarse->fine (legacy) or fine->coarse.
-
-    leaf_nodes = []
-
-    level_range = range(peano_tree._max_level)
-    for level in level_range:
-        size = 3 ** (level + 1)
-
-        if peano_tree._dimension == 2:
-            for peano_index in range(size * size):
-                a, b = Peano_to_Cartesian_2d(peano_index, size)
-                current_node = peano_tree._tree_arrays[level][a][b]
-                if (
-                    current_node[0] == 1 and current_node[1] == 0
-                ):  # Node exists and belongs to subtree 0
-                    # Check if this is a leaf node
-                    is_leaf = False
-
-                    if level == peano_tree._max_level - 1:
-                        # Nodes at finest level are always leaves
-                        is_leaf = True
-                    else:
-                        # Check if node has no children (not refined further)
-                        child_a, child_b = 3 * a, 3 * b
-                        if (
-                            child_a < 3 ** (level + 2)
-                            and child_b < 3 ** (level + 2)
-                            and peano_tree._tree_arrays[level + 1][child_a][child_b][0]
-                            == 0
-                        ):
-                            is_leaf = True
-
-                    if is_leaf:
-                        leaf_nodes.append((level, a, b))
-
-        elif peano_tree._dimension == 3:
-            for peano_index in range(size * size * size):
-                a, b, c = Peano_to_Cartesian_3d(peano_index, size)
-                current_node = peano_tree._tree_arrays[level][a][b][c]
-                if (
-                    current_node[0] == 1 and current_node[1] == 0
-                ):  # Node exists and belongs to subtree 0
-                    # Check if this is a leaf node
-                    is_leaf = False
-
-                    if level == peano_tree._max_level - 1:
-                        # Nodes at finest level are always leaves
-                        is_leaf = True
-                    else:
-                        # Check if node has no children (not refined further)
-                        child_a, child_b, child_c = 3 * a, 3 * b, 3 * c
-                        if (
-                            child_a < 3 ** (level + 2)
-                            and child_b < 3 ** (level + 2)
-                            and child_c < 3 ** (level + 2)
-                            and peano_tree._tree_arrays[level + 1][child_a][child_b][
-                                child_c
-                            ][0]
-                            == 0
-                        ):
-                            is_leaf = True
-
-                    if is_leaf:
-                        leaf_nodes.append((level, a, b, c))
-
-    moved_nodes = _assign_leaves(peano_tree, leaf_nodes, decomposition, periodic_BC)
-
-    return (True, moved_nodes)
-
-
-def distribute_leaves_top_down(
-    peano_tree: Tree,
-    decomposition,
-    periodic_BC: list[bool] | None = None,
-) -> tuple[bool, list[int]]:
-    """
-    Stage I: DFS-style leaf redecomposition over the Peano SFC.
-
-    Collect leaf cells currently assigned to subtree 0 and redistribute them
-    across `number_of_subtrees` subtrees as evenly as possible.
-    The redecomposition logic is identical to `distribute_leaves_bottom_up()`, but leaf
-    discovery order follows DFS instead of level-order scanning. Both component-root
-    discovery and per-parent child traversal use Peano SFC order.
-
-    Args:
-        peano_tree: Tree to update (modified in place).
-        number_of_subtrees: Total number of subtrees to create.
-
-    Returns:
-        A tuple `(has_leaves_to_split, moved_nodes_per_subtree)`:
-        - `has_leaves_to_split`: `False` if no eligible leaves were found.
-        - `moved_nodes_per_subtree`: Per-subtree counts of reassigned leaves.
-
-        Both return values can be ignored if you want to.
-    """
-    leaf_nodes = []
-    visited = set()
-    max_level = peano_tree._max_level
-
-    def _node_exists(level: int, a: int, b: int, c: int | None = None) -> bool:
-        if peano_tree._dimension == 2:
-            return peano_tree._tree_arrays[level][a][b][0] == 1
-        return peano_tree._tree_arrays[level][a][b][c][0] == 1
-
-    def _node_subtree(level: int, a: int, b: int, c: int | None = None) -> int:
-        if peano_tree._dimension == 2:
-            return peano_tree._tree_arrays[level][a][b][1]
-        return peano_tree._tree_arrays[level][a][b][c][1]
-
-    def _children_2d(level: int, a: int, b: int) -> tuple[bool, list[tuple[int, int]]]:
-        if level == max_level - 1:
-            return (False, [])
-
-        children = []
-        has_existing_children = False
-        for peano_index in range(9):
-            local_a, local_b = Peano_to_Cartesian_2d(peano_index, 3)
-            child_a = 3 * a + local_a
-            child_b = 3 * b + local_b
-            if _node_exists(level + 1, child_a, child_b):
-                has_existing_children = True
-                if _node_subtree(level + 1, child_a, child_b) == 0:
-                    children.append((child_a, child_b))
-
-        return (has_existing_children, children)
-
-    def _children_3d(
-        level: int, a: int, b: int, c: int
-    ) -> tuple[bool, list[tuple[int, int, int]]]:
-        if level == max_level - 1:
-            return (False, [])
-
-        children = []
-        has_existing_children = False
-        for peano_index in range(27):
-            local_a, local_b, local_c = Peano_to_Cartesian_3d(peano_index, 3)
-            child_a = 3 * a + local_a
-            child_b = 3 * b + local_b
-            child_c = 3 * c + local_c
-            if _node_exists(level + 1, child_a, child_b, child_c):
-                has_existing_children = True
-                if _node_subtree(level + 1, child_a, child_b, child_c) == 0:
-                    children.append((child_a, child_b, child_c))
-
-        return (has_existing_children, children)
-
-    def _dfs_2d(level: int, a: int, b: int) -> None:
-        key = (level, a, b)
-        if key in visited:
-            return
-        visited.add(key)
-
-        has_existing_children, children = _children_2d(level, a, b)
-        if not has_existing_children:
-            leaf_nodes.append((level, a, b))
-            return
-
-        for child_a, child_b in children:
-            _dfs_2d(level + 1, child_a, child_b)
-
-    def _dfs_3d(level: int, a: int, b: int, c: int) -> None:
-        key = (level, a, b, c)
-        if key in visited:
-            return
-        visited.add(key)
-
-        has_existing_children, children = _children_3d(level, a, b, c)
-        if not has_existing_children:
-            leaf_nodes.append((level, a, b, c))
-            return
-
-        for child_a, child_b, child_c in children:
-            _dfs_3d(level + 1, child_a, child_b, child_c)
-
-    # Start DFS from all subtree-0 nodes that are roots of subtree-0 components.
-    # A component root is a level-0 node or a node whose parent is not in subtree 0.
-    # Within each level, roots are discovered in Peano SFC order.
-    for level in range(max_level):
-        size = 3 ** (level + 1)
-
-        if peano_tree._dimension == 2:
-            for peano_index in range(size * size):
-                a, b = Peano_to_Cartesian_2d(peano_index, size)
-                if not _node_exists(level, a, b):
-                    continue
-                if _node_subtree(level, a, b) != 0:
-                    continue
-
-                is_component_root = level == 0
-                if not is_component_root:
-                    pa, pb = a // 3, b // 3
-                    parent_exists = _node_exists(level - 1, pa, pb)
-                    parent_subtree0 = (
-                        parent_exists and _node_subtree(level - 1, pa, pb) == 0
-                    )
-                    is_component_root = not parent_subtree0
-
-                if is_component_root:
-                    _dfs_2d(level, a, b)
-
-        elif peano_tree._dimension == 3:
-            for peano_index in range(size * size * size):
-                a, b, c = Peano_to_Cartesian_3d(peano_index, size)
-                if not _node_exists(level, a, b, c):
-                    continue
-                if _node_subtree(level, a, b, c) != 0:
-                    continue
-
-                is_component_root = level == 0
-                if not is_component_root:
-                    pa, pb, pc = a // 3, b // 3, c // 3
-                    parent_exists = _node_exists(level - 1, pa, pb, pc)
-                    parent_subtree0 = (
-                        parent_exists and _node_subtree(level - 1, pa, pb, pc) == 0
-                    )
-                    is_component_root = not parent_subtree0
-
-                if is_component_root:
-                    _dfs_3d(level, a, b, c)
-
-    moved_nodes = _assign_leaves(peano_tree, leaf_nodes, decomposition, periodic_BC)
-
-    return (True, moved_nodes)
 
 
 def propagate_bottom_up(peano_tree: Tree) -> None:
@@ -582,7 +204,7 @@ def propagate_bottom_up(peano_tree: Tree) -> None:
         - Operates from finest internal level to root.
         - Preserves node existence flags (`weight`).
         - Parents with mixed-child subtree assignments remain unchanged.
-        - Intended to run after Stage I (`distribute_leaves_bottom_up()` or `distribute_leaves_top_down()`).
+        - Intended to run after Stage I (`distribute_leaves_along_sfc()`).
     """
     print("Updating non-leaf node assignments to maintain tree topology...")
 

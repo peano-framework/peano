@@ -16,12 +16,16 @@ into the leaves of the plan if the plan cuts the mesh between these cells. We ca
 finest level which is complete (all cells exist) atomic and let the chunks begin and end between atoms. A chunk
 then consists of whole atoms and still balances the leaves, as the atoms carry their leaves along as weight.
 
+The level-wise bottom-up decomposition uses the same curve, but it exhausts the finest level before it
+continues with the next coarser one (see distribute_leaves_along_sfc()).
+
 """
 
 import numpy as np
 
 from ..Tree import Tree
 from . import TreeArrays
+from .Decomposition import LevelWiseDecomposition
 from .SFC import Cartesian_to_Peano_2d, Cartesian_to_Peano_3d
 
 
@@ -53,6 +57,60 @@ def atomic_level(peano_tree: Tree) -> int:
     return result
 
 
+def _atomic_chunk_ends(atom_of_leaf, chunks) -> list[int]:
+    """!
+    End of each chunk, moved to the closest boundary between two atoms
+
+    @param atom_of_leaf: list
+      Atom of each leaf along the curve.
+
+    @param chunks: [int]
+      Prescribed number of leaves per chunk.
+    """
+    atom_ends = []
+    for position, atom in enumerate(atom_of_leaf):
+        if position == len(atom_of_leaf) - 1 or atom_of_leaf[position + 1] != atom:
+            atom_ends.append(position + 1)
+    boundaries = np.array([0] + atom_ends)
+
+    ends = []
+    previous = 0
+    cumulative = 0
+    for chunk in chunks:
+        cumulative += chunk
+        nearest = int(np.abs(boundaries - cumulative).argmin())
+        end = max(int(boundaries[nearest]), previous)
+        end = min(end, len(atom_of_leaf))
+        ends.append(end)
+        previous = end
+    return ends
+
+
+def _level_wise_chunk_ends(sequence, chunks) -> list[int]:
+    """!
+    End of each chunk if no chunk may cross the boundary between two levels
+
+    @param sequence: [(int, tuple)]
+      Leaves as (level, index), sorted by level.
+
+    @param chunks: [int]
+      Largest number of leaves per chunk.
+    """
+    ends = []
+    start = 0
+    for chunk in chunks:
+        end = start
+        while (
+            end < len(sequence)
+            and end - start < chunk
+            and sequence[end][0] == sequence[start][0]
+        ):
+            end += 1
+        ends.append(end)
+        start = end
+    return ends
+
+
 def distribute_leaves_along_sfc(
     peano_tree: Tree,
     decomposition,
@@ -73,13 +131,15 @@ def distribute_leaves_along_sfc(
       Tree to update (modified in place). All leaves belong to tree 0.
 
     @param decomposition: [int]
-      Number of leaves per tree.
+      Number of leaves per tree. With a Decomposition.LevelWiseDecomposition, the routine runs along
+      the curve level by level, from the finest to the coarsest level, and no tree but tree 0
+      gets leaves of two levels.
 
     @param periodic_BC: [bool] or None
       One flag per axis. The leaves along periodic boundaries stay on tree 0.
 
     @param atomic_cells: bool
-      Cut between the cells of the finest complete level only.
+      Cut between the cells of the finest complete level only. Ignored with a LevelWiseDecomposition.
 
     @return (bool, [int])
       Whether there were leaves, and the number of leaves per tree.
@@ -120,24 +180,13 @@ def distribute_leaves_along_sfc(
                 (atoms_level, tuple(i // 3 ** (level - atoms_level) for i in index))
             )
 
-    # The weights of the atoms along the curve
-    atom_ends = []
-    for position, atom in enumerate(atom_of_leaf):
-        if position == len(atom_of_leaf) - 1 or atom_of_leaf[position + 1] != atom:
-            atom_ends.append(position + 1)
-    boundaries = np.array([0] + atom_ends)
-
-    # Tree j > 0 gets [chunk_start[j], chunk_start[j+1]); tree 0 gets the rest
-    ends = []
-    previous = 0
-    cumulative = 0
-    for chunk in decomposition[1:]:
-        cumulative += chunk
-        nearest = int(np.abs(boundaries - cumulative).argmin())
-        end = max(int(boundaries[nearest]), previous)
-        end = min(end, len(sequence))
-        ends.append(end)
-        previous = end
+    # Tree j > 0 gets [ends[j-1], ends[j]); tree 0 gets the rest
+    if isinstance(decomposition, LevelWiseDecomposition):
+        # Finest level first. The sort is stable, i.e. keeps the curve order within a level
+        sequence.sort(key=lambda leaf: -leaf[0])
+        ends = _level_wise_chunk_ends(sequence, decomposition[1:])
+    else:
+        ends = _atomic_chunk_ends(atom_of_leaf, decomposition[1:])
 
     start = 0
     for subtree, end in enumerate(ends, start=1):

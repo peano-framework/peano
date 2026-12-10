@@ -53,7 +53,8 @@ are optional, i.e. you pick what you need. All steps live in `src/toolbox/loadba
 | Input | `input.CustomGridGenerator.CustomGridGenerator()` | Reads a tree from a YAML file which `strategies.SplitTrees.generate_tree_yaml()` has written. | @ref offline_lb_input |
 | Sizes | `strategies.Decomposition.equidistant_splitting()` | Every tree gets the same number of leaves (up to one). | @ref offline_lb_sizes |
 | Sizes | *`strategies.Decomposition.quantised_splitting()`* | Pass 1 of ADR 0003: chunks of @f$ m \cdot 3^{kd} @f$ leaves, i.e. complete subtrees, within a tolerance of the optimum. | @ref offline_lb_sizes |
-| Leaves | `strategies.SplitTrees.split_tree()` with `traversal` | Hands the leaves out to the trees in the order of the chosen traversal: `sfc`, `bfs`, `bfs_finest_first` or `dfs`. | @ref offline_lb_leaves |
+| Sizes | *`strategies.Decomposition.level_wise_bottom_up_splitting()`* | Fills the trees level by level from the finest. A tree never continues on the next coarser level (ADR 0004). | @ref offline_lb_sizes |
+| Leaves | `strategies.SplitTrees.split_tree()` | Hands the leaves out to the trees depth-first along Peano's space-filling curve. With the level-wise bottom-up sizes, level by level from the finest. | @ref offline_lb_leaves |
 | Hierarchy | *`split_tree(..., enable_optimize_hierarchy=True)`* | Lifts mixed parents to their dominant tree to lower the number of splits. Predates the passes below. | -- |
 | Roots | *`split_tree(..., bottom_up_propagation=True)`*, `strategies.BottomUpPropagation.bottom_up_propagation()` | Pass 2: hands inner cells to the tree of their leaves. Trees fork as early as the mesh allows. | @ref offline_lb_bottom_up |
 | Topology | *`split_tree(..., multiscale_tree_topology=True)`*, `strategies.MultiscaleTreeTopology.multiscale_tree_topology()` | Pass 3: trees which share a coarse cell form a chain. A head forks the cell and splits again. Only on top of pass 2. | @ref offline_lb_multiscale |
@@ -82,7 +83,7 @@ tree = RegularGridGenerator.RegularGridGenerator(
 )
 decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12, dimension=2)
 SplitTrees.split_tree(
-  tree, decomposition=decomposition, traversal="sfc", bottom_up_propagation=True
+  tree, decomposition=decomposition, bottom_up_propagation=True
 )
 destination_ranks = Hardcoded.assign_trees_to_ranks_round_Robin(
   number_of_subtrees=tree.number_of_subtrees, max_ranks=1
@@ -128,6 +129,11 @@ multiples @f$ m \cdot 3^{kd} @f$ of complete subtrees, as coarse as the toleranc
 Each chunk then starts at the boundary of a cell of a coarser level, i.e. the later passes can hand cells over instead of
 single leaves. Without admissible chunks, e.g. with a tolerance of zero, the result is the equidistant one.
 
+`Decomposition.level_wise_bottom_up_splitting()` fills the trees level by level, starting with the finest one (ADR 0004). Each
+tree takes up to the equidistant number of leaves from one level. If a level runs out of leaves, the tree remains smaller, and the
+next tree starts on the next coarser level. Tree 0 takes the rest, i.e. it can be bigger than the others and span several
+levels. Whether Hardcoded realises such a plan at runtime has not been verified.
+
 @image html offline-lb-sizes.png
 
 The equidistant chunks are within one leaf of the optimum. The quantised ones deviate by a few percent but stay
@@ -138,19 +144,15 @@ on cell boundaries. Whether this pays off depends on what follows: on its own, p
 @anchor offline_lb_leaves
 ## Distribution of the leaves
 
-`split_tree()` colours the leaves of tree 0 in the order of its `traversal` and cuts the sequence
-into the chunks of the decomposition. Leaves along periodic boundaries stay on tree 0 if you pass `periodic_BC`,
-as Peano never hands such cells over.
+`split_tree()` colours the leaves of tree 0 depth-first along Peano's space-filling curve, which is the only traversal
+order, and cuts the sequence into the chunks of the decomposition: Tree j>0 gets the jth chunk, and tree 0 keeps the tail.
+This is the order in which Peano forks the trees. The chunks end between the cells of the finest complete level.
+Leaves along periodic boundaries stay on tree 0 if you pass `periodic_BC`, as Peano never hands such cells over.
 
-- `sfc`: along Peano's space-filling curve. Tree j>0 gets the jth chunk, tree 0 keeps the tail. The chunks end between the cells of the finest
-  complete level. This is the traversal which the passes below need.
-- `bfs`, `bfs_finest_first`: level by level (the latter from the finest level), in curve order within a level.
-- `dfs`: depth-first along the curve.
+With the sizes of `Decomposition.level_wise_bottom_up_splitting()` (see above), the leaves are handed out level by level,
+starting with the finest one, and along the curve within a level.
 
 @image html offline-lb-leaf-distribution.png
-
-On this mesh, `bfs` and `bfs_finest_first` coincide: the leaves of the coarse levels are the ones which stay with the
-last tree. Only `sfc` yields chunks which are connected along the curve and are not mixed up with the refined region.
 
 
 @anchor offline_lb_bottom_up
@@ -259,7 +261,7 @@ mesh, each time with more passes enabled, and let the output routine draw each o
 for name, propagate in [("leaves-only", False), ("bottom-up", True)]:
   tree = RegularGridGenerator.RegularGridGenerator(max_level=4, dimensions=2, domain_offset=[0.0, 0.0], domain_size=[1.0, 1.0])
   decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12, dimension=2)
-  SplitTrees.split_tree(tree, decomposition=decomposition, traversal="sfc", bottom_up_propagation=propagate)
+  SplitTrees.split_tree(tree, decomposition=decomposition, bottom_up_propagation=propagate)
   Hardcoded.create_constructor_initialisation_string(
     tree, list(range(1, 12)), visualisation_file=name + ".png"
   )
@@ -283,7 +285,6 @@ logger calls.
 
 # Pitfalls
 
-- The passes after the distribution of the leaves need `traversal="sfc"`. The plan then matches what Peano hands out.
 - Hardcoded needs the domain: wrong `domain_size` yields wrong mesh widths and splits which fire too early or never.
 - The run realises the plan only if the mesh of the run equals the mesh of the script. Read the mesh from a run with the
   same refinement criterion, and check with the postprocessing.

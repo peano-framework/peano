@@ -126,7 +126,7 @@ def test_quantised_splitting_of_a_tree():
 
 def test_sfc_distribution_gives_tree_zero_the_tail():
     tree = regular_tree(2, 3)
-    SplitTrees.split_tree(tree, decomposition=[100, 200, 200, 229], traversal="sfc")
+    SplitTrees.split_tree(tree, decomposition=[100, 200, 200, 229])
     assert leaves_per_tree(tree) == [100, 200, 200, 229]
     weights, colours = TreeArrays.read_arrays(tree)
     to_peano = LeavesAlongSFC.Cartesian_to_Peano_2d
@@ -152,7 +152,7 @@ def test_sfc_distribution_cuts_between_atoms_on_an_adaptive_mesh():
     assert tree.number_of_leaves == 729 - 1 + 9
     atoms = LeavesAlongSFC.atomic_level(tree)
     assert atoms == 2
-    SplitTrees.split_tree(tree, decomposition=[300, 100, 100, 229 + 8], traversal="sfc")
+    SplitTrees.split_tree(tree, decomposition=[300, 100, 100, 229 + 8])
     # Whatever the tree sizes are, no refined cell is cut: its nine children share a tree
     weights, colours = TreeArrays.read_arrays(tree)
     children = {int(colours[3][15 + i][15 + j]) for i in range(3) for j in range(3)}
@@ -164,7 +164,7 @@ def test_sfc_distribution_cuts_between_atoms_on_an_adaptive_mesh():
 
 def test_bottom_up_propagation_hands_complete_blocks_to_their_tree():
     tree = regular_tree(2, 3)
-    SplitTrees.split_tree(tree, decomposition=[180, 180, 180, 189], traversal="sfc")
+    SplitTrees.split_tree(tree, decomposition=[180, 180, 180, 189])
     weights, colours = TreeArrays.read_arrays(tree)
     assert (colours[1] == 0).all() and (colours[0] == 0).all()
 
@@ -193,7 +193,6 @@ def test_multiscale_split_plan_hands_over_cells_of_a_coarse_level():
     SplitTrees.split_tree(
         tree,
         decomposition=[180, 180, 180, 189],
-        traversal="sfc",
         bottom_up_propagation=True,
     )
     plan = SplitPlan.extract_split_plan(tree)
@@ -209,7 +208,7 @@ def test_split_plan_counts_cells_of_the_finest_root_level():
     tree = regular_tree(2, 3)
     # 90 = one cell of level 0 (81 leaves) and one cell of level 1 (9 leaves)
     SplitTrees.split_tree(
-        tree, decomposition=[549, 90, 90], traversal="sfc", bottom_up_propagation=True
+        tree, decomposition=[549, 90, 90], bottom_up_propagation=True
     )
     plan = SplitPlan.extract_split_plan(tree)
     first = plan[0]
@@ -220,7 +219,7 @@ def test_split_plan_counts_cells_of_the_finest_root_level():
 
 def test_trees_are_numbered_in_the_order_of_their_issue():
     tree = regular_tree(2, 3)
-    SplitTrees.split_tree(tree, decomposition=[549, 90, 90], traversal="sfc")
+    SplitTrees.split_tree(tree, decomposition=[549, 90, 90])
     weights, colours = TreeArrays.read_arrays(tree)
     # Hand tree 2 a cell of level 0, and give tree 1 the ragged leaves: tree 1 has to fork later
     for x in range(27):
@@ -249,7 +248,6 @@ def test_hardcoded_string_forks_on_the_level_of_the_roots():
     SplitTrees.split_tree(
         tree,
         decomposition=[180, 180, 180, 189],
-        traversal="sfc",
         bottom_up_propagation=True,
     )
     configuration, mode = Hardcoded.create_constructor_initialisation_string(
@@ -282,7 +280,6 @@ def two_trees_per_cell(extra_trees):
     SplitTrees.split_tree(
         tree,
         decomposition=[729 - sum(sizes)] + sizes,
-        traversal="sfc",
         bottom_up_propagation=True,
         multiscale_tree_topology=True,
     )
@@ -319,7 +316,7 @@ def test_chain_never_contains_tree_zero():
     sizes = [36, 45] * 8 + [36]
     tree = regular_tree(2, 3)
     SplitTrees.split_tree(
-        tree, decomposition=[729 - sum(sizes)] + sizes, traversal="sfc"
+        tree, decomposition=[729 - sum(sizes)] + sizes
     )
     chains = MultiscaleTreeTopology.multiscale_tree_topology(tree)
     assert len(chains) == 8
@@ -331,7 +328,7 @@ def test_chain_never_contains_tree_zero():
 def test_no_chain_if_a_tree_leaves_the_cell():
     # Chunks of 60 leaves cut through the cells of level 0 (81 leaves)
     tree = regular_tree(2, 3)
-    SplitTrees.split_tree(tree, decomposition=[9] + [60] * 12, traversal="sfc")
+    SplitTrees.split_tree(tree, decomposition=[9] + [60] * 12)
     assert MultiscaleTreeTopology.multiscale_tree_topology(tree) == []
     plan = SplitPlan.extract_split_plan(tree)
     assert SplitPlan.topology_depth(plan) == 1
@@ -346,7 +343,6 @@ def test_multiscale_tree_topologies_nest():
     SplitTrees.split_tree(
         tree,
         decomposition=[rest] + sizes,
-        traversal="sfc",
         bottom_up_propagation=True,
         multiscale_tree_topology=True,
     )

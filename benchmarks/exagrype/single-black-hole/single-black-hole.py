@@ -266,9 +266,9 @@ def parse_arguments():
     )
     balancing.add_argument(
         "--decomposition",
-        choices=["equidistant", "quantised"],
+        choices=["equidistant", "quantised", "level-wise-bottom-up"],
         default="equidistant",
-        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. quantised: chunk sizes are multiples of 3^(k*d) cells as coarse as --quantised-tolerance allows, i.e. trees hold (almost) complete subtrees and few virtual cells. The trees fork as early as possible: quantised implies --bottom-up-propagation.",
+        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. quantised: chunk sizes are multiples of 3^(k*d) cells as coarse as --quantised-tolerance allows, i.e. trees hold (almost) complete subtrees and few virtual cells. The trees fork as early as possible: quantised implies --bottom-up-propagation. level-wise-bottom-up: equidistant chunk sizes, but the finest level is handed out first, and a tree never continues on the next coarser level, i.e. it stays smaller if its level runs out of cells. The last tree takes the rest.",
     )
     balancing.add_argument(
         "--quantised-tolerance",
@@ -285,12 +285,6 @@ def parse_arguments():
         "--multiscale-tree-topology",
         action="store_true",
         help="Third pass of the quantised decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy. Implies --bottom-up-propagation.",
-    )
-    balancing.add_argument(
-        "--traversal",
-        choices=["bfs_finest_first", "bfs", "dfs", "sfc"],
-        default=None,
-        help="Order in which the offline plan hands out the leaves. The default is sfc (chunks along the space-filling curve, in the order in which Peano forks the trees) with --bottom-up-propagation or --multiscale-tree-topology, and bfs_finest_first otherwise.",
     )
     balancing.add_argument(
         "--split-mode",
@@ -550,17 +544,17 @@ def create_load_balancing(arguments):
             dimension=3,
             maximum_imbalance=arguments.quantised_tolerance,
         )
+    elif arguments.decomposition == "level-wise-bottom-up":
+        decomposition = Decomposition.level_wise_bottom_up_splitting(
+            peano_tree=tree, number_of_subtrees=arguments.trees
+        )
     else:
         decomposition = Decomposition.equidistant_splitting(
             peano_tree=tree, number_of_subtrees=arguments.trees
         )
-    traversal = arguments.traversal or (
-        "sfc" if arguments.bottom_up_propagation else "bfs_finest_first"
-    )
     SplitTrees.split_tree(
         tree,
         decomposition=decomposition,
-        traversal=traversal,
         periodic_BC=[False, False, False],
         bottom_up_propagation=arguments.bottom_up_propagation,
         multiscale_tree_topology=arguments.multiscale_tree_topology,

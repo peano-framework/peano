@@ -10,7 +10,7 @@ from toolbox.loadbalancing.api.input.RegularGridGenerator import *
 from toolbox.loadbalancing.api.input.CustomGridGenerator import *
 from toolbox.loadbalancing.api.visualize.TreeVisualizer import TreeVisualizer
 import toolbox.loadbalancing.api.strategies.SplitTrees as split_strategy
-from toolbox.loadbalancing.api.strategies.Decomposition import equidistant_splitting
+from toolbox.loadbalancing.api.strategies.Decomposition import equidistant_splitting, level_wise_bottom_up_splitting
 
 
 """
@@ -145,7 +145,7 @@ def main():
     parser.add_argument("--domain-size",   dest="domain_size",      type=float, nargs="+",                                          help="Extent of the domain of a regular grid (-l) per axis. One value is used for all axes. Default: the unit domain")
     parser.add_argument("-s",   "--subtrees", 	dest="subtrees",      type=int,                                                   help="Total number of subtrees to create via splitting")
     parser.add_argument("-o",   "--output",     dest="output_yaml",     type=str,                           default="output.yaml",  help="Output YAML file path for storing split results and tree structure")
-    parser.add_argument("-t",   "--traversal",  dest="traversal_mode",  type=str,   choices=["bfs", "bfs_finest_first", "dfs"], default="bfs_finest_first",          help="Stage I traversal mode for split_tree(): 'bfs', 'bfs_finest_first' (default) or 'dfs'")
+    parser.add_argument("--level-wise-bottom-up", dest="level_wise_bottom_up", action="store_true", default=False, help="Fill the trees level by level, starting with the finest one, instead of equidistantly along the whole curve")
     parser.add_argument("--no-topology-update", dest="topology_update",             action="store_false",   default=True,           help="Disable topology preservation (skip non-leaf subtree propagation) during split_tree()")
 
     args = parser.parse_args()
@@ -270,7 +270,8 @@ def main():
 
         # Build the decomposition plan (per-subtree leaf counts)
         number_of_subtrees = args.subtrees
-        decomposition = equidistant_splitting(
+        splitting = level_wise_bottom_up_splitting if args.level_wise_bottom_up else equidistant_splitting
+        decomposition = splitting(
             tree,
             number_of_subtrees,
             verbose=True,
@@ -279,8 +280,7 @@ def main():
         split_strategy.split_tree(
             tree,
             decomposition,
-            traversal=args.traversal_mode,
-            enable_propagate_bottom_up=args.topology_update,
+                        enable_propagate_bottom_up=args.topology_update,
         )
 
         split_end_time = time.time()

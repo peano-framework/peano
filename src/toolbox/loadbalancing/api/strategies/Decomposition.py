@@ -2,6 +2,7 @@
 # use, please see the copyright notice at www.peano-framework.org
 
 from ..Tree import Tree
+from . import TreeArrays
 from .Utils import no_split_result
 
 
@@ -42,6 +43,65 @@ def equidistant_splitting(
         print(f"Decomposition plan: {decomposition}")
 
     return decomposition
+
+
+class LevelWiseDecomposition(list):
+    """!
+
+    Number of leaves per tree of the level-wise bottom-up decomposition
+
+    It is a list of sizes like the one of any other decomposition. The type tells
+    LeavesAlongSFC.distribute_leaves_along_sfc() to hand out the leaves level by level.
+
+    """
+
+
+def level_wise_bottom_up_splitting(
+    peano_tree: Tree,
+    number_of_subtrees: int,
+    verbose=False,
+):
+    """!
+
+    Level-wise bottom-up splitting
+
+    The trees are filled level by level, starting with the finest one. Tree j>0 gets up to
+    as many leaves as with the equidistant splitting, but all of them from one level. If a
+    level runs out of leaves, tree j remains smaller, and tree j+1 starts on the next coarser
+    level. The sizes do not grow to make up for this: tree 0 takes the rest, i.e. it can be
+    bigger than the others and can span several levels. See the ADR
+    toolbox/loadbalancing/adrs/0004.
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree to decompose. All leaves belong to tree 0.
+
+    @param number_of_subtrees: int
+      Number of trees.
+
+    @return LevelWiseDecomposition
+      Number of leaves per tree.
+    """
+    equidistant = equidistant_splitting(peano_tree, number_of_subtrees)
+    if number_of_subtrees <= 1 or peano_tree.number_of_leaves == 0:
+        return equidistant
+
+    weights, _ = TreeArrays.read_arrays(peano_tree)
+    leaves_per_level = [int(mask.sum()) for mask in TreeArrays.leaf_masks(weights)]
+
+    decomposition = []
+    for size in equidistant[1:]:
+        while leaves_per_level and leaves_per_level[-1] == 0:
+            leaves_per_level.pop()
+        chunk = min(size, leaves_per_level[-1]) if leaves_per_level else 0
+        if chunk > 0:
+            leaves_per_level[-1] -= chunk
+        decomposition.append(chunk)
+    decomposition.insert(0, int(peano_tree.number_of_leaves) - sum(decomposition))
+
+    if verbose:
+        print(f"Decomposition plan: {decomposition}")
+
+    return LevelWiseDecomposition(decomposition)
 
 
 def _equidistant_chunks(number_of_leaves: int, number_of_subtrees: int) -> list[int]:

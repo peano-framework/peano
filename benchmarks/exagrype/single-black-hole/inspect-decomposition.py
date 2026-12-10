@@ -92,12 +92,6 @@ def parse_arguments():
         help="Largest relative deviation of a quantised chunk from the optimum",
     )
     parser.add_argument(
-        "--traversal",
-        choices=["bfs_finest_first", "bfs", "dfs"],
-        default="bfs_finest_first",
-        help="Order in which the baseline strategies (without bottom-up propagation) hand out the leaves",
-    )
-    parser.add_argument(
         "--verbosity",
         choices=list(Verbosities),
         default="visualisation",
@@ -141,7 +135,6 @@ def decompose(arguments, strategy):
         SplitTrees.split_tree(
             tree,
             decomposition=decomposition,
-            traversal="sfc" if propagation or topology else arguments.traversal,
             periodic_BC=[False, False, False],
             bottom_up_propagation=propagation,
             multiscale_tree_topology=topology,
