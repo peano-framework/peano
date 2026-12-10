@@ -103,7 +103,7 @@ Variants = {
 }
 
 ## Load balancings which decide at runtime. Without load balancing (none) or
-## with the hardcoded one, there is no entry here.
+## with the offline one, there is no entry here.
 RuntimeLoadBalancings = {
     "spread-out": "toolbox::loadbalancing::strategies::SpreadOut",
     "spread-out-once-grid-stagnates": "toolbox::loadbalancing::strategies::SpreadOutOnceGridStagnates",
@@ -240,7 +240,7 @@ def parse_arguments():
         help="Restrict the visualisation snapshots to the patches along the x-axis, i.e. through the puncture.",
     )
     time.add_argument(
-        "--checkpoint-precision",
+        "--plot-precision",
         type=int,
         default=10,
         help="Significant digits per value in the visualisation snapshots. Checkpoints are lossless.",
@@ -249,14 +249,14 @@ def parse_arguments():
     balancing = parser.add_argument_group("load balancing")
     balancing.add_argument(
         "--load-balancing",
-        choices=["hardcoded", "none"] + list(RuntimeLoadBalancings),
-        default="hardcoded",
-        help="hardcoded: decomposition of the regular mesh, computed offline. none: a single tree. spread-out and spread-out-once-grid-stagnates: SpreadOut and SpreadOutOnceGridStagnates decide at runtime.",
+        choices=["offline", "none"] + list(RuntimeLoadBalancings),
+        default="offline",
+        help="offline: Decomposition of the mesh, computed offline. If --mesh-file is given, it loads in previously stored mesh file, otherwise assumes the input mesh is regular. none: A single tree. spread-out and spread-out-once-grid-stagnates: Dynamic load balancing at runtime.",
     )
     balancing.add_argument(
         "--mesh-file",
         default=None,
-        help="Index file of a mesh snapshot (the mesh-*.peano-patch-file which --plot-mesh writes into the subdirectory meshes). The hardcoded load balancing decomposes this mesh instead of the regular one. The mesh has to be the one which the run constructs, i.e. use the same --domain-size, --volume-size, --patch-size and --amr-levels.",
+        help="Index file of a mesh snapshot (the mesh-*.peano-patch-file which --plot-mesh writes into the subdirectory meshes). The offline load balancing decomposes this mesh instead of the regular one. The mesh has to be the one which the run constructs, i.e. use the same --domain-size, --volume-size, --patch-size and --amr-levels.",
     )
     balancing.add_argument(
         "--mesh-snapshot",
@@ -268,7 +268,7 @@ def parse_arguments():
         "--decomposition",
         choices=["equidistant", "quantised"],
         default="equidistant",
-        help="Chunk sizes of the hardcoded load balancing. equidistant: every tree gets the same number of cells. quantised: chunk sizes are multiples of 3^(k*d) cells as coarse as --quantised-tolerance allows, i.e. trees hold (almost) complete subtrees and few virtual cells. The trees fork as early as possible: quantised implies --bottom-up-propagation.",
+        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. quantised: chunk sizes are multiples of 3^(k*d) cells as coarse as --quantised-tolerance allows, i.e. trees hold (almost) complete subtrees and few virtual cells. The trees fork as early as possible: quantised implies --bottom-up-propagation.",
     )
     balancing.add_argument(
         "--quantised-tolerance",
@@ -279,7 +279,7 @@ def parse_arguments():
     balancing.add_argument(
         "--bottom-up-propagation",
         action="store_true",
-        help="Second pass of the quantised decomposition: the trees fork as soon as the mesh has reached the level of their root cells instead of waiting for the finest level (hardcoded load balancing, bottom-up splits only).",
+        help="Second pass of the quantised decomposition: the trees fork as soon as the mesh has reached the level of their root cells instead of waiting for the finest level (offline load balancing, bottom-up splits only).",
     )
     balancing.add_argument(
         "--multiscale-tree-topology",
@@ -296,13 +296,13 @@ def parse_arguments():
         "--split-mode",
         choices=["bottom-up", "top-down", "inferred"],
         default="bottom-up",
-        help="How Peano picks the cells of a split (hardcoded load balancing only).",
+        help="How Peano picks the cells of a split (offline load balancing only).",
     )
     balancing.add_argument(
         "--trees",
         type=int,
         default=os.cpu_count(),
-        help="Number of trees (subdomains) of the hardcoded load balancing. They all live on rank 0, i.e. one tree per thread.",
+        help="Number of trees (subdomains) of the offline load balancing. They all live on rank 0, i.e. one tree per thread.",
     )
 
     build = parser.add_argument_group("build")
@@ -360,10 +360,10 @@ def parse_arguments():
         and arguments.ko_sigma > 0.0
     ):
         parser.error("--amr-levels with --scheme fd4 does not support --ko-sigma yet")
-    if arguments.load_balancing == "hardcoded" and arguments.trees < 2:
-        parser.error("--trees has to be at least 2 for the hardcoded load balancing")
-    if arguments.mesh_file is not None and arguments.load_balancing != "hardcoded":
-        parser.error("--mesh-file requires --load-balancing hardcoded")
+    if arguments.load_balancing == "offline" and arguments.trees < 2:
+        parser.error("--trees has to be at least 2 for the offline load balancing")
+    if arguments.mesh_file is not None and arguments.load_balancing != "offline":
+        parser.error("--mesh-file requires --load-balancing offline")
     arguments.bottom_up_propagation = (
         arguments.bottom_up_propagation
         or arguments.multiscale_tree_topology
@@ -453,7 +453,7 @@ def create_numerical_scheme(solver, arguments):
             solver,
             first_plot_time_stamp=arguments.first_checkpoint,
             time_in_between_plots=arguments.plot_interval,
-            plotter_precision=arguments.checkpoint_precision,
+            plotter_precision=arguments.plot_precision,
             output_path=arguments.output_directory,
         )
         solver.add_plotter(plotter)
@@ -517,7 +517,7 @@ def read_mesh_file(arguments):
 def create_load_balancing(arguments):
     """! Name and constructor arguments of the load balancing strategy
 
-    The hardcoded strategy splits the regular mesh into arguments.trees trees
+    The offline load balancing splits the regular mesh into arguments.trees trees
     of the same number of cells, i.e. the outcome SpreadOutOnceGridStagnates
     aims for. The splits are computed offline on a synthetic regular tree
     along the space-filling curve, and all trees live on rank 0. AMR levels
@@ -576,6 +576,9 @@ def create_load_balancing(arguments):
 
 def main():
     arguments = parse_arguments()
+    # Set before anything else, as e.g. the offline load balancing only draws
+    # its decomposition if the logger is already in visualisation mode
+    peano4.api.Logger().verbosity = Verbosities[arguments.verbosity]
 
     project = exahype2.api.Project(
         namespace=["benchmarks", "exagrype", "singleblackhole"],

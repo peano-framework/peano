@@ -175,7 +175,7 @@ def _translate(
     ## Dependencies
 
     All of them follow from the order of the events within a traversal. See
-    @ref peano4_datamanagement_TaskAssemblyDependencies for a description.
+    @ref peano4::datamanagement::taskassembly for a description.
 
     ## Concatenation
 

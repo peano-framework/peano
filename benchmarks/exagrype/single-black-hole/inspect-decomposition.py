@@ -2,7 +2,7 @@
 # use, please see the copyright notice at www.peano-framework.org
 """!
 
-Inspect the decomposition which the hardcoded load balancing computes for a stored mesh
+Inspect the decomposition which the offline load balancing computes for a stored mesh
 
 single-black-hole.py --plot-mesh writes the mesh of a run into the subdirectory
 meshes (mesh-amr0.peano-patch-file, mesh-amr1.peano-patch-file, ...). This
