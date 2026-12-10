@@ -17,7 +17,7 @@ to a tree (subdomain). plot_decomposition() draws this assignment:
 - A bar chart with the number of leaf cells per tree, i.e. the load balance, together
   with the optimal share.
 - The tree topology, i.e. which tree forks which.
-- The spacetree of the mesh with each cell in the colour of its tree. Spacetrees with more than
+- The spacetree of the mesh with each cell in the colour of the tree it is assigned to. Spacetrees with more than
   MAXIMUM_NUMBER_OF_FULLY_DRAWN_LEVELS levels (the root counts as a level) are compacted: of a
   subtree which belongs to one tree entirely, only the top cell is drawn, with "..." below it.
 
@@ -28,9 +28,6 @@ calls it if peano4.api.Logger().is_visualisation.
 _COLOUR_MAP = "tab20"
 
 MAXIMUM_NUMBER_OF_FULLY_DRAWN_LEVELS = 5
-
-_MIXED = -1
-"""! Colour of a spacetree node whose subtree belongs to several trees"""
 
 
 def _leaf_masks_and_owners(tree):
@@ -368,38 +365,51 @@ def _draw_topology(ax, tree, colour_map):
 
 def _spacetree_colours(tree):
     """!
-    Which cells exist and which tree owns their subtree, level by level
+    Which cells exist and which tree each of them is assigned to, level by level
 
-    @return (exists, colours): one array per level of the tree arrays. A colour is the number
-    of the tree which owns all leaves below (or at) a cell, or _MIXED.
+    @return (exists, colours): one array per level of the tree arrays. The colour of a cell is
+    the number of the tree which the tree arrays assign it to, whatever the trees of its
+    descendants are.
     """
     exists = []
-    owners = []
+    colours = []
     for level_array in tree._tree_arrays:
         data = np.array(level_array.tolist())
         exists.append(data[..., 0] == 1)
-        owners.append(data[..., 1].astype(int))
+        colours.append(data[..., 1].astype(int))
+    return exists, colours
 
-    dimension = tree._dimension
-    colours = [None] * len(exists)
-    colours[-1] = owners[-1]
+
+def _uniform_subtrees(exists, colours, dimension):
+    """!
+    Per level, flag the cells whose descendants all belong to the same tree as the cell itself
+
+    @param exists: [numpy.ndarray]
+      As returned by _spacetree_colours().
+
+    @param colours: [numpy.ndarray]
+      As returned by _spacetree_colours().
+
+    @param dimension: int
+      2 or 3.
+    """
+    uniform = [None] * len(exists)
+    uniform[-1] = np.ones_like(exists[-1])
     for level in range(len(exists) - 2, -1, -1):
         n = exists[level].shape[0]
         # Bring the 3^d children of each cell into the trailing axes
         blocks = (n, 3) * dimension
         order = tuple(range(0, 2 * dimension, 2)) + tuple(range(1, 2 * dimension, 2))
         shape = (n,) * dimension + (3**dimension,)
-        child_exists = exists[level + 1].reshape(blocks).transpose(order).reshape(shape)
-        child_colour = (
-            colours[level + 1].reshape(blocks).transpose(order).reshape(shape)
-        )
-        lowest = np.where(child_exists, child_colour, np.iinfo(int).max).min(axis=-1)
-        highest = np.where(child_exists, child_colour, _MIXED).max(axis=-1)
-        refined = child_exists.any(axis=-1)
-        colours[level] = np.where(
-            refined, np.where(lowest == highest, lowest, _MIXED), owners[level]
-        )
-    return exists, colours
+
+        def children(array):
+            return array.reshape(blocks).transpose(order).reshape(shape)
+
+        child_matches = (
+            children(colours[level + 1]) == colours[level][..., np.newaxis]
+        ) & children(uniform[level + 1])
+        uniform[level] = (child_matches | ~children(exists[level + 1])).all(axis=-1)
+    return uniform
 
 
 def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
@@ -407,9 +417,10 @@ def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
     Draw the spacetree of the mesh with the colours of the trees
 
     The root is at the top, and the children of a cell follow the Peano curve from left to
-    right. Cells whose subtree belongs to several trees are white. If the spacetree has more
-    levels than maximum_number_of_fully_drawn_levels, a subtree owned by a single tree is
-    represented by its top cell with "..." below.
+    right. Each cell, and the edge to its parent, has the colour of the tree the cell is
+    assigned to. The root is not part of the tree arrays; it belongs to tree 0. If the
+    spacetree has more levels than maximum_number_of_fully_drawn_levels, a subtree whose
+    cells all belong to one tree is represented by its top cell with "..." below.
 
     @param ax: matplotlib.axes.Axes
       Axes to draw into.
@@ -433,6 +444,7 @@ def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
     dimension = tree._dimension
     curve_index = Cartesian_to_Peano_3d if dimension == 3 else Cartesian_to_Peano_2d
     exists, colours = _spacetree_colours(tree)
+    uniform = _uniform_subtrees(exists, colours, dimension)
     number_of_levels = len(exists) + 1
     compact = number_of_levels > maximum_number_of_fully_drawn_levels
 
@@ -442,7 +454,7 @@ def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
     ellipses = []  # (x, level, colour)
     next_slot = [0]
 
-    def place(level, coordinates, colour):
+    def place(level, coordinates, colour, is_uniform):
         """! Place the subtree of a cell (level 0 is the root), return its x position"""
         children = []
         if level < len(exists):
@@ -451,19 +463,18 @@ def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
                 child = tuple(3 * c + o for c, o in zip(coordinates, offset))
                 if exists[level][child]:
                     children.append((curve_index(child, size), child))
-        collapsed = compact and colour != _MIXED and len(children) > 0
+        collapsed = compact and is_uniform and len(children) > 0
         first_slot = next_slot[0]
         if children and not collapsed:
             positions = []
             for _, child in sorted(children):
                 child_colour = int(colours[level][child])
-                positions.append((place(level + 1, child, child_colour), child_colour))
+                position = place(level + 1, child, child_colour, uniform[level][child])
+                positions.append((position, child_colour))
             x = 0.5 * (positions[0][0] + positions[-1][0])
             for p, child_colour in positions:
                 edges.append([(x, -level), (p, -level - 1)])
-                edge_colours.append(
-                    "silver" if child_colour == _MIXED else colour_map(child_colour)
-                )
+                edge_colours.append(colour_map(child_colour))
         else:
             x = float(next_slot[0])
             next_slot[0] += 1
@@ -472,9 +483,8 @@ def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
         nodes.append((x, level, colour, next_slot[0] - first_slot))
         return x
 
-    level_zero = colours[0][exists[0]]
-    root_colour = int(level_zero[0]) if (level_zero == level_zero[0]).all() else _MIXED
-    place(0, (0,) * dimension, root_colour)
+    root_is_uniform = bool(((colours[0] == 0) & uniform[0] | ~exists[0]).all())
+    place(0, (0,) * dimension, 0, root_is_uniform)
 
     # Marker area in points^2: as wide as the slots below the node, within limits
     width = ax.get_position().width * ax.figure.get_figwidth() * 72
@@ -488,7 +498,7 @@ def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
         [x for x, _, _, _ in nodes],
         [-level for _, level, _, _ in nodes],
         s=sizes,
-        c=["white" if c == _MIXED else colour_map(c) for _, _, c, _ in nodes],
+        c=[colour_map(c) for _, _, c, _ in nodes],
         edgecolors=["black" if size >= 20.0 else "none" for size in sizes],
         linewidths=0.3,
         zorder=2,
@@ -520,8 +530,8 @@ def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
     ax.set_xlim(-1, max(next_slot[0], 1))
     ax.set_ylim(-depth - 0.7, 0.5)
     ax.set_title(
-        "spacetree: colour = owning tree, white/silver = several trees below, children along the Peano curve"
-        + ('; "..." = subtree of a single tree, not drawn' if compact else ""),
+        "spacetree: colour = tree of the cell, children along the Peano curve"
+        + ('; "..." = subtree of the same tree, not drawn' if compact else ""),
         fontsize=10,
     )
     ax.axis("off")
