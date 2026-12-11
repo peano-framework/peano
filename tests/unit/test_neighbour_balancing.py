@@ -99,3 +99,45 @@ def test_splittings_smooth_by_default_and_can_be_told_not_to(splitting):
     sizes = [int(size) for size in tree._split_pattern]
     assert sum(sizes) == 729
     assert max(sizes) <= max(unbalanced)
+
+
+align = NeighbourBalancing.align_with_coarse_cells
+
+
+def curve_of_three_coarse_cells():
+    """! 27 cells in three coarse cells of nine cells each"""
+    return [(1, (i // 3, i % 3)) for i in range(27)]
+
+
+def test_cut_moves_to_the_edge_of_a_coarse_cell_if_min_and_max_allow_it():
+    # Sizes 10, 9, 8: the first cut can go to 9, which yields 9, 10, 8
+    assert align([10, 19], curve_of_three_coarse_cells()) == [9, 18]
+
+
+def test_cut_stays_if_the_largest_or_smallest_chunk_got_worse():
+    # Sizes 13, 14: both edges of the coarse cell yield sizes 9 and 18
+    assert align([13], curve_of_three_coarse_cells()) == [13]
+
+
+def test_alignment_never_jumps_over_a_level_boundary():
+    # One coarse cell with five leaves of level 2 followed by four of level 1
+    cells = [(2, (0, i)) for i in range(5)] + [(1, (0, i)) for i in range(4)]
+    ends = align([6], cells, level_wise=True)
+    assert ends[0] >= 5
+
+
+@pytest.mark.parametrize("multiscale", [False, True])
+def test_split_tree_aligns_with_the_multiscale_tree_topology_only(multiscale):
+    tree = RegularGridGenerator.RegularGridGenerator(
+        name="pytest-alignment",
+        max_level=3,
+        dimensions=2,
+        domain_offset=[0.0, 0.0],
+        domain_size=[1.0, 1.0],
+    )
+    sizes = Decomposition.ChunkSizes([242, 244, 243])
+    SplitTrees.split_tree(
+        tree, decomposition=sizes, multiscale_tree_topology=multiscale
+    )
+    result = sorted(int(size) for size in tree._split_pattern)
+    assert result == ([243, 243, 243] if multiscale else [242, 243, 244])

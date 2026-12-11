@@ -64,7 +64,10 @@ def split_tree(
     @param multiscale_tree_topology: bool
         If True, additionally fuse the partitions into a multiscale tree
         topology of trees which fork one coarse cell and split again
-        (MultiscaleTreeTopology.multiscale_tree_topology()).
+        (MultiscaleTreeTopology.multiscale_tree_topology()). Stage 1 then also moves
+        cuts to the edges of coarse cells where this does not harm the balance
+        (NeighbourBalancing.align_with_coarse_cells()), so fewer coarse cells are
+        shared between trees and remain on tree 0.
 
     @param verbose: bool
         If True, print the decomposition.
@@ -91,6 +94,7 @@ def split_tree(
         peano_tree,
         decomposition=decomposition,
         periodic_BC=periodic_BC,
+        align_with_coarse_cells=multiscale_tree_topology,
     )
 
     if not has_leaves_to_split:

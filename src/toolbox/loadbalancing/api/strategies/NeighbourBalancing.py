@@ -10,6 +10,10 @@ know the decomposition which has set the cuts nor the mesh, i.e. they work for a
 them. LeavesAlongSFC.distribute_leaves_along_sfc() calls them. See the ADR
 toolbox/loadbalancing/adrs/0006.
 
+There are two passes. balance_neighbouring_chunks() balances the sizes.
+align_with_coarse_cells() follows with the multiscale tree topology only: It moves cuts
+to the edges of coarse cells without making the largest or smallest chunk worse.
+
 """
 
 import bisect
@@ -243,3 +247,112 @@ def balance_neighbouring_chunks(
         if history is not None:
             history.append((donor, receiver, cuts[1:-1]))
     return cuts[1:-1]
+
+
+def _cell_of(cell, level: int, level_wise: bool):
+    """!
+    Cell of the given level which holds a cell, or None if the cell is not finer than it
+
+    @param cell: (int, tuple)
+      Level and index of the cell.
+
+    @param level: int
+      Level of the ancestor.
+
+    @param level_wise: bool
+      Cells of different levels never belong together.
+    """
+    cell_level, index = cell
+    if cell_level <= level:
+        return None
+    ancestor = tuple(i // 3 ** (cell_level - level) for i in index)
+    return (cell_level, ancestor) if level_wise else ancestor
+
+
+def align_with_coarse_cells(
+    ends, cells, level_wise: bool = False, cells_of_last_chunk_elsewhere: int = 0
+):
+    """!
+
+    Move cuts to the edges of coarse cells without harming the balance
+
+    A cut within a coarse cell means that two trees hold leaves of this cell. No tree then
+    owns it, i.e. it stays on tree 0. If one of the two trees has only a few leaves in the
+    cell, we can often hand them to the other one. The size balancing never does this, as
+    it does not make the sizes of the two trees more equal.
+
+    The routine runs from the coarsest to the finest level. A cut within a cell of this
+    level moves to the closer edge of the cell for which no chunk becomes bigger than the
+    biggest one or smaller than the smallest one of the input, and no tree becomes empty.
+    We repeat this on one level until no cut moves anymore, as one move can enable another
+    one. A cut which has been moved to an edge of a coarse cell is also on the edge of
+    all finer cells, i.e. it does not move again, so the loop terminates.
+
+    With level_wise, a cell is only the run of its leaves of one level, i.e. no cut jumps
+    over the boundary between two levels.
+
+    ## Arguments:
+
+    @param ends: [int]
+      End of each chunk but the last one, as positions along the curve.
+
+    @param cells: [(int, tuple)]
+      Per leaf along the curve, level and index of the cell between which the
+      decomposition cuts, i.e. the atom or the leaf itself. All leaves of a coarse cell
+      are consecutive (per level, if level_wise).
+
+    @param level_wise: bool
+      The decomposition is level-wise.
+
+    @param cells_of_last_chunk_elsewhere: int
+      Cells of the last chunk which are not part of the curve.
+
+    ## Returns:
+
+    The new ends.
+
+    """
+    number_of_cells = len(cells)
+    if not ends or not cells:
+        return list(ends)
+
+    def sizes(cuts):
+        return _chunk_sizes(
+            [0] + cuts + [number_of_cells], cells_of_last_chunk_elsewhere
+        )
+
+    ends = list(ends)
+    initial = sizes(ends)
+
+    def admissible(new_ends):
+        new = sizes(new_ends)
+        return (
+            new_ends == sorted(new_ends)
+            and min(new) >= min(initial)
+            and max(new) <= max(initial)
+            and new.count(0) <= initial.count(0)
+        )
+
+    for level in range(max(cell_level for cell_level, _ in cells)):
+        keys = [_cell_of(cell, level, level_wise) for cell in cells]
+        edges = (
+            [0]
+            + [i for i in range(1, number_of_cells) if keys[i] != keys[i - 1]]
+            + [number_of_cells]
+        )
+        moved = True
+        while moved:
+            moved = False
+            for i, cut in enumerate(ends):
+                above = bisect.bisect_left(edges, cut)
+                if edges[above] == cut or keys[cut] is None:
+                    continue
+                for target in sorted(
+                    (edges[above - 1], edges[above]), key=lambda edge: abs(edge - cut)
+                ):
+                    new_ends = ends[:i] + [target] + ends[i + 1 :]
+                    if admissible(new_ends):
+                        ends = new_ends
+                        moved = True
+                        break
+    return ends

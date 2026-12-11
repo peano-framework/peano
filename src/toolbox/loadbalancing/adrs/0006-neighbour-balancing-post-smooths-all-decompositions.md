@@ -28,6 +28,27 @@ lists of sizes are not touched.
 The pass terminates, as each accepted move makes the sorted sequence of sizes strictly smaller and there are
 finitely many placements of the cuts.
 
+### Alignment with coarse cells (multiscale tree topology only)
+
+The size balancing does not know about the spacetree. A cut within a coarse cell leaves this cell to
+tree 0, as two trees hold leaves in it. In the single black hole (one level of AMR, eight trees,
+quantised), one coarse cell held 702 leaves of one tree and 27 of its neighbour along the curve. Handing over the
+27 cells does not make the two sizes (3294 and 3281) more equal, i.e. the size balancing rejects it.
+
+`NeighbourBalancing.align_with_coarse_cells()` runs after the size balancing if `split_tree()` is called
+with `multiscale_tree_topology=True`. From the coarsest to the finest level, it moves a cut within a cell
+to the closer edge of this cell for which no tree becomes bigger than the biggest one or smaller than the
+smallest one before the pass, and no tree becomes empty. As the size balancing, it applies to the sizes of
+the splitting functions only (`ChunkSizes`), not to hand-written lists, and with a level-wise
+decomposition no cut jumps over a level boundary. It does not depend on `balance_neighbours`.
+
+In the example, trees 2 and 3 get 3267 and 3308 cells, the largest (3520) and smallest (3183) tree stay,
+and tree 0 owns 8 instead of 9 cells of the coarsest level. The remaining four mixed cells cannot be
+resolved within these bounds. Not measured: runtimes.
+
+The pass is greedy and looks at one cut at a time. If two cuts lie within one cell and only one of them
+can move, it moves although the cell remains shared.
+
 ## Consequences
 
 - The sizes which a splitting function returns are not the ones which the trees get.

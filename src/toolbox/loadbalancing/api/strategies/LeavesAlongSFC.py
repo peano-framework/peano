@@ -26,7 +26,7 @@ import numpy as np
 from ..Tree import Tree
 from . import TreeArrays
 from . import NeighbourBalancing
-from .Decomposition import LevelWiseDecomposition
+from .Decomposition import ChunkSizes, LevelWiseDecomposition
 from .SFC import Cartesian_to_Peano_2d, Cartesian_to_Peano_3d
 
 
@@ -175,6 +175,7 @@ def distribute_leaves_along_sfc(
     decomposition,
     periodic_BC: list[bool] | None = None,
     atomic_cells: bool = True,
+    align_with_coarse_cells: bool = False,
 ) -> tuple[bool, list[int]]:
     """!
     Hand the leaves of tree 0 out in chunks along the space-filling curve
@@ -201,6 +202,11 @@ def distribute_leaves_along_sfc(
 
     @param atomic_cells: bool
       Cut between the cells of the finest complete level only. Ignored with a LevelWiseDecomposition.
+
+    @param align_with_coarse_cells: bool
+      Move cuts to the edges of coarse cells afterwards, see
+      NeighbourBalancing.align_with_coarse_cells(). Like the balancing of the sizes, this
+      applies to a Decomposition.ChunkSizes only, i.e. never to a plain list.
 
     @return (bool, [int])
       Whether there were leaves, and the number of leaves per tree.
@@ -255,6 +261,14 @@ def distribute_leaves_along_sfc(
             ends,
             sequence if level_wise else atom_of_leaf,
             dimension,
+            level_wise,
+            moved_nodes[0],
+        )
+
+    if align_with_coarse_cells and isinstance(decomposition, ChunkSizes):
+        ends = NeighbourBalancing.align_with_coarse_cells(
+            ends,
+            sequence if level_wise else atom_of_leaf,
             level_wise,
             moved_nodes[0],
         )
