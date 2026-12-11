@@ -1,0 +1,245 @@
+# This file is part of the Peano project. For conditions of distribution and
+# use, please see the copyright notice at www.peano-framework.org
+"""!
+
+Post-smoothing of a decomposition along the space-filling curve
+
+All offline decompositions cut the (unrolled) space-filling curve into one chunk per tree.
+The routines here move the cuts between neighbouring chunks after the fact. They neither
+know the decomposition which has set the cuts nor the mesh, i.e. they work for all of
+them. LeavesAlongSFC.distribute_leaves_along_sfc() calls them. See the ADR
+toolbox/loadbalancing/adrs/0006.
+
+"""
+
+import bisect
+
+## Cuts move by blocks which are this many levels above the cells which a decomposition
+#  cuts between. 0 would balance perfectly but destroy the large blocks of the quantised
+#  decomposition.
+BLOCK_LEVEL = 1
+
+
+def _chunk_sizes(cuts, cells_of_last_chunk_elsewhere):
+    """!
+    Sizes of the chunks
+
+    @param cuts: [int]
+      Start of the first chunk, the cuts, and the end of the last chunk.
+
+    @param cells_of_last_chunk_elsewhere: int
+      Cells of the last chunk which are not part of the curve.
+    """
+    sizes = [right - left for left, right in zip(cuts[:-1], cuts[1:])]
+    sizes[-1] += cells_of_last_chunk_elsewhere
+    return sizes
+
+
+def _shift_chain(cuts, donor, receiver, amount, boundaries, barriers):
+    """!
+    Move all cuts between donor and receiver by about amount cells towards the donor
+
+    Each cut goes to the boundary which is closest to this target, but at least to the
+    next boundary on the donor side.
+
+    ## Arguments:
+
+    @param cuts: [int]
+      Start of the first chunk, the cuts, and the end of the last chunk.
+
+    @param donor: int
+      Number of the chunk which shrinks.
+
+    @param receiver: int
+      Number of the chunk which grows.
+
+    @param amount: int
+      Number of cells by which each cut shall move.
+
+    @param boundaries: [int]
+      Sorted positions to which a cut may move.
+
+    @param barriers: set
+      Positions which no cut jumps over.
+
+    ## Returns:
+
+    The new cuts, or None if one of the cuts cannot move.
+    """
+    result = list(cuts)
+    for i in range(min(donor, receiver) + 1, max(donor, receiver) + 1):
+        old = cuts[i]
+        if donor < receiver:
+            target = old - amount
+            last = bisect.bisect_left(boundaries, old) - 1
+            first = 0
+        else:
+            target = old + amount
+            first = bisect.bisect_right(boundaries, old)
+            last = len(boundaries) - 1
+        if old in barriers or first > last:
+            return None
+        above = min(max(bisect.bisect_left(boundaries, target), first), last)
+        below = max(above - 1, first)
+        new = min(
+            (boundaries[below], boundaries[above]),
+            key=lambda position: abs(position - target),
+        )
+        # A cut may end up on a barrier but it must not jump over one
+        if any(min(old, new) < barrier < max(old, new) for barrier in barriers):
+            return None
+        result[i] = new
+    return result
+
+
+def _is_improvement(old_sizes, new_sizes):
+    """!
+    The sizes, sorted from the largest to the smallest one, become lexicographically
+    smaller, the smallest size does not shrink, and no tree becomes empty
+
+    @param old_sizes: [int]
+      Sizes before the move.
+
+    @param new_sizes: [int]
+      Sizes after the move.
+    """
+    return (
+        min(new_sizes) >= min(old_sizes)
+        and new_sizes.count(0) <= old_sizes.count(0)
+        and sorted(new_sizes, reverse=True) < sorted(old_sizes, reverse=True)
+    )
+
+
+def _find_move(cuts, sizes, boundaries, barriers, cells_of_last_chunk_elsewhere):
+    """!
+    First accepted move, trying the pairs with the largest difference first
+
+    @param cuts: [int]
+      Start of the first chunk, the cuts, and the end of the last chunk.
+
+    @param sizes: [int]
+      Chunk sizes which belong to the cuts.
+
+    @param boundaries: [int]
+      Sorted positions to which a cut may move.
+
+    @param barriers: set
+      Positions which no cut jumps over.
+
+    @param cells_of_last_chunk_elsewhere: int
+      Cells of the last chunk which are not part of the curve.
+
+    ## Returns:
+
+    (donor, receiver, new cuts) or None.
+    """
+    chunks = range(len(sizes))
+    pairs = sorted(
+        (
+            (donor, receiver)
+            for donor in chunks
+            for receiver in chunks
+            if sizes[donor] > sizes[receiver]
+        ),
+        key=lambda pair: (
+            sizes[pair[1]] - sizes[pair[0]],
+            abs(pair[0] - pair[1]),
+            pair,
+        ),
+    )
+    for donor, receiver in pairs:
+        # Start with half of the difference
+        amount = max((sizes[donor] - sizes[receiver]) // 2, 1)
+        while amount > 0:
+            new_cuts = _shift_chain(cuts, donor, receiver, amount, boundaries, barriers)
+            if new_cuts is not None and _is_improvement(
+                sizes, _chunk_sizes(new_cuts, cells_of_last_chunk_elsewhere)
+            ):
+                return donor, receiver, new_cuts
+            amount //= 2
+    return None
+
+
+def balance_neighbouring_chunks(
+    ends,
+    boundaries,
+    number_of_cells: int,
+    barriers=(),
+    cells_of_last_chunk_elsewhere: int = 0,
+    history: list | None = None,
+):
+    """!
+
+    Move cells between the chunks of a space-filling curve until no move helps anymore
+
+    ## What a move does
+
+    A move picks a donor and a receiver chunk and shifts all cuts between them towards
+    the donor by about the same number of cells, each to a block boundary. The donor
+    shrinks, the receiver grows, and the chunks in between pass cells through, i.e. keep
+    (about) their size. Neighbouring chunks are the shortest case.
+
+    @image html offline-lb-neighbour-balancing-move.png
+
+    ## When a move is accepted
+
+    The chunk sizes, sorted from the largest to the smallest one, have to become
+    lexicographically smaller. The smallest chunk must not shrink. With several chunks of
+    maximum size, a move hence counts if it reduces one of them, and the maximum itself
+    drops once the last of them has been reduced.
+
+    @image html offline-lb-neighbour-balancing-history.png
+
+    The effect on the three decompositions for the single black hole with one level of
+    adaptive refinement and eight trees:
+
+    @image html offline-lb-neighbour-balancing-effect.png
+
+    ## Termination
+
+    Each accepted move makes the sorted sequence of chunk sizes strictly smaller. There
+    are only finitely many ways to place the cuts. So no placement is visited twice, and
+    the loop terminates. On top of this argument, the number of moves is bounded by the
+    number of boundaries times the number of chunks.
+
+    ## Arguments:
+
+    @param ends: [int]
+      End of each chunk but the last one, as positions along the curve. The first chunk
+      starts at position 0, the last one ends at number_of_cells.
+
+    @param boundaries: [int]
+      Sorted positions to which a cut may move, i.e. the boundaries between the blocks.
+      The initial cuts do not have to be among them.
+
+    @param number_of_cells: int
+      Number of cells along the curve.
+
+    @param barriers: [int]
+      Positions which no cut jumps over. A cut sitting on a barrier does not move.
+
+    @param cells_of_last_chunk_elsewhere: int
+      Cells of the last chunk which are not part of the curve, such as the cells along
+      periodic boundaries.
+
+    @param history: list or None
+      If not None, we append one tuple (donor, receiver, ends) per accepted move.
+
+    ## Returns:
+
+    The new ends.
+
+    """
+    cuts = [0] + list(ends) + [number_of_cells]
+    barriers = set(barriers)
+    for _ in range(len(boundaries) * (len(cuts) - 1)):
+        sizes = _chunk_sizes(cuts, cells_of_last_chunk_elsewhere)
+        move = _find_move(
+            cuts, sizes, boundaries, barriers, cells_of_last_chunk_elsewhere
+        )
+        if move is None:
+            break
+        donor, receiver, cuts = move
+        if history is not None:
+            history.append((donor, receiver, cuts[1:-1]))
+    return cuts[1:-1]

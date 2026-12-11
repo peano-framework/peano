@@ -28,10 +28,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import PolyCollection
 from matplotlib.colors import BoundaryNorm, ListedColormap
+from matplotlib.ticker import MaxNLocator
 
 import peano4.api
 from toolbox.loadbalancing.api.input.CustomGridGenerator import CustomGridGenerator
-from toolbox.loadbalancing.api.input.GridPatchFileReader import GridPatchFileReader
+from toolbox.loadbalancing.api.input.GridPatchFileReader import (
+    GridPatchFileReader,
+    GridPatchIndexFileReader,
+)
 from toolbox.loadbalancing.api.input.RegularGridGenerator import RegularGridGenerator
 import toolbox.loadbalancing.api.output.Hardcoded as Hardcoded
 import toolbox.loadbalancing.api.strategies.MultiscaleTreeTopology as MultiscaleTreeTopology
@@ -41,6 +45,7 @@ import toolbox.loadbalancing.api.strategies.SplitTrees as SplitTrees
 import toolbox.loadbalancing.api.strategies.TreeArrays as TreeArrays
 import toolbox.loadbalancing.api.strategies.BottomUpPropagation as BottomUpPropagation
 import toolbox.loadbalancing.api.strategies.LeavesAlongSFC as LeavesAlongSFC
+import toolbox.loadbalancing.api.strategies.NeighbourBalancing as NeighbourBalancing
 from toolbox.loadbalancing.api.strategies.SplitTrees import generate_tree_yaml
 from toolbox.loadbalancing.api.visualize import DecompositionVisualizer
 
@@ -499,6 +504,153 @@ def logger_pictures():
     peano4.api.Logger().verbosity = peano4.api.LoggerVerbosity.OFF
 
 
+def neighbour_balancing_pictures():
+    """!
+    Pictures of NeighbourBalancing.balance_neighbouring_chunks()
+
+    They use the single black hole with one level of adaptive refinement and eight trees.
+
+    """
+    mesh = os.path.join(
+        Here,
+        "../../../benchmarks/exagrype/single-black-hole/meshes/mesh-amr1.peano-patch-file",
+    )
+    number_of_trees = 8
+    strategies = {
+        "equidistant": Decomposition.equidistant_splitting,
+        "level-wise": Decomposition.level_wise_bottom_up_splitting,
+        "quantised": Decomposition.quantised_splitting,
+    }
+
+    # Record what distribute_leaves_along_sfc() hands over to the balancing
+    original = NeighbourBalancing.balance_neighbouring_chunks
+    records = {}
+    for name, splitting in strategies.items():
+
+        def record(ends, boundaries, number_of_cells, **arguments):
+            history = []
+            result = original(
+                ends, boundaries, number_of_cells, history=history, **arguments
+            )
+            elsewhere = arguments["cells_of_last_chunk_elsewhere"]
+            records[name] = [
+                np.diff([0] + list(e) + [number_of_cells])
+                + np.eye(1, len(e) + 1, len(e), dtype=int)[0] * elsewhere
+                for e in [ends] + [step[2] for step in history]
+            ], history
+            return result
+
+        NeighbourBalancing.balance_neighbouring_chunks = record
+        tree = GridPatchIndexFileReader(
+            index_file=mesh,
+            snapshot=-1,
+            dimensions=3,
+            domain_offset=[-86.0] * 3,
+            domain_size=[172.0] * 3,
+        )
+        LeavesAlongSFC.distribute_leaves_along_sfc(
+            tree, splitting(tree, number_of_trees), [False] * 3
+        )
+    NeighbourBalancing.balance_neighbouring_chunks = original
+
+    # Chunk j along the curve belongs to tree j+1, the last chunk to tree 0
+    trees = list(range(1, number_of_trees)) + [0]
+    colours = colours_of(number_of_trees).colors
+
+    # One move on the unrolled curve
+    sizes, history = records["quantised"]
+    # The first move which passes cells through other trees
+    move = next((i for i, step in enumerate(history) if abs(step[0] - step[1]) > 1), 0)
+    donor, receiver, _ = history[move]
+    figure, ax = plt.subplots(figsize=(11, 3.2), constrained_layout=True)
+    for row, (label, chunks) in enumerate(
+        [("before", sizes[move]), ("after the move", sizes[move + 1])]
+    ):
+        left = 0
+        for chunk, size in enumerate(chunks):
+            ax.barh(
+                -row,
+                size,
+                left=left,
+                height=0.55,
+                color=colours[trees[chunk]],
+                edgecolor="white",
+                linewidth=2,
+            )
+            ax.text(
+                left + size / 2,
+                -row,
+                f"tree {trees[chunk]}\n{size}",
+                ha="center",
+                va="center",
+                fontsize=8,
+            )
+            left += size
+    ax.set_yticks([0, -1], ["before", "after the move"])
+    ax.set_xlabel("cells along the space-filling curve")
+    ax.set_title(
+        f"Move {move + 1} of the quantised decomposition: tree {trees[donor]} is the donor, tree {trees[receiver]} the receiver; "
+        "all cuts in between shift"
+    )
+    ax.spines[["top", "right", "left"]].set_visible(False)
+    figure.savefig(picture("neighbour-balancing-move"), dpi=150)
+    plt.close(figure)
+
+    # Largest and smallest tree over the moves
+    figure, axes = plt.subplots(1, 3, figsize=(11, 3.4), constrained_layout=True)
+    for ax, (name, (sizes, history)) in zip(axes, records.items()):
+        steps = range(len(sizes))
+        for label, values, colour in [
+            ("largest tree", [max(x) for x in sizes], "#2a78d6"),
+            ("smallest tree", [min(x) for x in sizes], "#eb6834"),
+        ]:
+            ax.plot(
+                steps, values, color=colour, linewidth=2, marker="o", ms=3, label=label
+            )
+        ax.axhline(
+            sum(sizes[0]) / number_of_trees,
+            color="gray",
+            ls="--",
+            lw=1,
+            label="optimum",
+        )
+        ax.set_title(f"{name}: {len(history)} moves")
+        ax.set_xlabel("accepted moves")
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.set_ylim(0, 6500)
+        ax.grid(alpha=0.3)
+    axes[0].set_ylabel("leaf cells")
+    axes[0].legend(loc="lower left", fontsize=8)
+    figure.savefig(picture("neighbour-balancing-history"), dpi=150)
+    plt.close(figure)
+
+    # Before and after per tree
+    figure, axes = plt.subplots(
+        1, 3, figsize=(11, 3.4), sharey=True, constrained_layout=True
+    )
+    for ax, (name, (sizes, _)) in zip(axes, records.items()):
+        before, after = [
+            [x[trees.index(tree)] for tree in range(number_of_trees)]
+            for x in (sizes[0], sizes[-1])
+        ]
+        positions = np.arange(number_of_trees)
+        ax.bar(positions - 0.2, before, 0.38, color="#b5b3ac", label="before")
+        ax.bar(positions + 0.2, after, 0.38, color="#2a78d6", label="after")
+        optimum = sum(before) / number_of_trees
+        ax.axhline(optimum, color="black", ls="--", lw=1, label="optimum")
+        ax.set_title(
+            f"{name}\nmax/optimum {max(before) / optimum:.3f} to {max(after) / optimum:.3f}"
+        )
+        ax.set_xticks(positions)
+        ax.set_xlabel("tree")
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0].set_ylabel("leaf cells")
+    axes[0].set_ylim(0, 7200)
+    axes[0].legend(fontsize=8)
+    figure.savefig(picture("neighbour-balancing-effect"), dpi=150)
+    plt.close(figure)
+
+
 if __name__ == "__main__":
     warnings.filterwarnings("ignore")
     # The logger writes a log file when the script terminates. Keep it out of the repository.
@@ -515,3 +667,4 @@ if __name__ == "__main__":
     split_plan_picture()
     tree_visualiser_picture()
     logger_pictures()
+    neighbour_balancing_pictures()

@@ -6,11 +6,48 @@ from . import TreeArrays
 from .Utils import no_split_result
 
 
+class ChunkSizes(list):
+    """!
+
+    Number of leaves per tree of a decomposition
+
+    It is a list of sizes. On top, it records whether
+    LeavesAlongSFC.distribute_leaves_along_sfc() shall move the cuts between the chunks
+    afterwards, see NeighbourBalancing. The sizes in the list are the ones before this
+    post-smoothing. A plain list is distributed as it is.
+
+    """
+
+    def __init__(self, sizes, balance_neighbours: bool = False):
+        super().__init__(sizes)
+        self.balance_neighbours = balance_neighbours
+
+
 def equidistant_splitting(
     peano_tree: Tree,
     number_of_subtrees: int,
     verbose=False,
+    balance_neighbours: bool = True,
 ):
+    """!
+
+    Equidistant splitting
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree to decompose. Only its number of leaves is used.
+
+    @param number_of_subtrees: int
+      Number of trees.
+
+    @param verbose: bool
+      Print the plan.
+
+    @param balance_neighbours: bool
+      Move cells between neighbouring trees afterwards, see NeighbourBalancing.
+
+    @return ChunkSizes
+      Number of leaves per tree.
+    """
     if number_of_subtrees <= 1:
         return no_split_result(
             f"No splitting requested (number_of_subtrees = {number_of_subtrees})."
@@ -42,15 +79,15 @@ def equidistant_splitting(
         )
         print(f"Decomposition plan: {decomposition}")
 
-    return decomposition
+    return ChunkSizes(decomposition, balance_neighbours)
 
 
-class LevelWiseDecomposition(list):
+class LevelWiseDecomposition(ChunkSizes):
     """!
 
     Number of leaves per tree of the level-wise bottom-up decomposition
 
-    It is a list of sizes like the one of any other decomposition. The type tells
+    The type tells
     LeavesAlongSFC.distribute_leaves_along_sfc() to hand out the leaves level by level.
 
     """
@@ -60,6 +97,7 @@ def level_wise_bottom_up_splitting(
     peano_tree: Tree,
     number_of_subtrees: int,
     verbose=False,
+    balance_neighbours: bool = True,
 ):
     """!
 
@@ -78,10 +116,20 @@ def level_wise_bottom_up_splitting(
     @param number_of_subtrees: int
       Number of trees.
 
+    @param verbose: bool
+      Print the plan.
+
+    @param balance_neighbours: bool
+      Move cells between neighbouring trees afterwards, see NeighbourBalancing. Trees
+      still hold leaves of one level only (tree 0 aside) but they can grow beyond the
+      equidistant size.
+
     @return LevelWiseDecomposition
       Number of leaves per tree.
     """
-    equidistant = equidistant_splitting(peano_tree, number_of_subtrees)
+    equidistant = equidistant_splitting(
+        peano_tree, number_of_subtrees, balance_neighbours=balance_neighbours
+    )
     if number_of_subtrees <= 1 or peano_tree.number_of_leaves == 0:
         return equidistant
 
@@ -101,7 +149,7 @@ def level_wise_bottom_up_splitting(
     if verbose:
         print(f"Decomposition plan: {decomposition}")
 
-    return LevelWiseDecomposition(decomposition)
+    return LevelWiseDecomposition(decomposition, balance_neighbours)
 
 
 def _equidistant_chunks(number_of_leaves: int, number_of_subtrees: int) -> list[int]:
@@ -218,6 +266,7 @@ def quantised_splitting(
     number_of_subtrees: int,
     maximum_imbalance: float = 0.1,
     verbose=False,
+    balance_neighbours: bool = True,
 ):
     """!
 
@@ -244,7 +293,13 @@ def quantised_splitting(
     @param maximum_imbalance: float
       Relative deviation from the optimum which we tolerate for the quantised chunks.
 
-    @return list of int
+    @param verbose: bool
+      Print the plan.
+
+    @param balance_neighbours: bool
+      Move cells between neighbouring trees afterwards, see NeighbourBalancing.
+
+    @return ChunkSizes
       Number of leaves per tree.
     """
     if number_of_subtrees <= 1:
@@ -276,4 +331,4 @@ def quantised_splitting(
         )
         print(f"Decomposition plan: {decomposition}")
 
-    return decomposition
+    return ChunkSizes(decomposition, balance_neighbours)

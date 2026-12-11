@@ -272,6 +272,12 @@ def parse_arguments():
         help="Largest relative deviation of a quantised chunk from the optimum (--decomposition quantised).",
     )
     balancing.add_argument(
+        "--no-balance-neighbours",
+        dest="balance_neighbours",
+        action="store_false",
+        help="Do not move cells between neighbouring trees after the --decomposition has cut the space-filling curve.",
+    )
+    balancing.add_argument(
         "--multiscale-tree-topology",
         action="store_true",
         help="Third pass of the quantised decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy.",
@@ -517,14 +523,19 @@ def create_load_balancing(arguments):
             peano_tree=tree,
             number_of_subtrees=arguments.trees,
             maximum_imbalance=arguments.quantised_tolerance,
+            balance_neighbours=arguments.balance_neighbours,
         )
     elif arguments.decomposition == "level-wise-bottom-up":
         decomposition = Decomposition.level_wise_bottom_up_splitting(
-            peano_tree=tree, number_of_subtrees=arguments.trees
+            peano_tree=tree,
+            number_of_subtrees=arguments.trees,
+            balance_neighbours=arguments.balance_neighbours,
         )
     else:
         decomposition = Decomposition.equidistant_splitting(
-            peano_tree=tree, number_of_subtrees=arguments.trees
+            peano_tree=tree,
+            number_of_subtrees=arguments.trees,
+            balance_neighbours=arguments.balance_neighbours,
         )
     SplitTrees.split_tree(
         tree,

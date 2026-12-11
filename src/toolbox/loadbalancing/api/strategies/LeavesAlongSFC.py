@@ -25,6 +25,7 @@ import numpy as np
 
 from ..Tree import Tree
 from . import TreeArrays
+from . import NeighbourBalancing
 from .Decomposition import LevelWiseDecomposition
 from .SFC import Cartesian_to_Peano_2d, Cartesian_to_Peano_3d
 
@@ -111,6 +112,64 @@ def _level_wise_chunk_ends(sequence, chunks) -> list[int]:
     return ends
 
 
+def _block_of(cell, dimension: int):
+    """!
+    Cell NeighbourBalancing.BLOCK_LEVEL levels above a cell, as (level, index)
+
+    @param cell: (int, tuple)
+      Level and index of the cell.
+
+    @param dimension: int
+      Spatial dimension.
+    """
+    level, index = cell
+    block_level = max(level - NeighbourBalancing.BLOCK_LEVEL, 0)
+    return (
+        block_level,
+        tuple(i // 3 ** (level - block_level) for i in index[:dimension]),
+    )
+
+
+def _balance_chunk_ends(
+    ends, cells, dimension: int, level_wise: bool, cells_of_tree_0_elsewhere: int
+):
+    """!
+    Post-smooth the chunk ends, see NeighbourBalancing.balance_neighbouring_chunks()
+
+    @param ends: [int]
+      End of each chunk of the trees 1, 2, ...
+
+    @param cells: [(int, tuple)]
+      Per leaf along the curve, the cell between which the decomposition cuts, i.e. the
+      atom or, for a level-wise decomposition, the leaf itself.
+
+    @param dimension: int
+      Spatial dimension.
+
+    @param level_wise: bool
+      The cuts must not cross the boundary between two levels.
+
+    @param cells_of_tree_0_elsewhere: int
+      Cells of tree 0 which are not part of the curve.
+    """
+    keys = [(cell[0], _block_of(cell, dimension)) for cell in cells]
+    boundaries = (
+        [0] + [i for i in range(1, len(keys)) if keys[i] != keys[i - 1]] + [len(keys)]
+    )
+    barriers = (
+        [i for i in range(1, len(cells)) if cells[i][0] != cells[i - 1][0]]
+        if level_wise
+        else []
+    )
+    return NeighbourBalancing.balance_neighbouring_chunks(
+        ends,
+        boundaries,
+        len(cells),
+        barriers=barriers,
+        cells_of_last_chunk_elsewhere=cells_of_tree_0_elsewhere,
+    )
+
+
 def distribute_leaves_along_sfc(
     peano_tree: Tree,
     decomposition,
@@ -133,7 +192,9 @@ def distribute_leaves_along_sfc(
     @param decomposition: [int]
       Number of leaves per tree. With a Decomposition.LevelWiseDecomposition, the routine runs along
       the curve level by level, from the finest to the coarsest level, and no tree but tree 0
-      gets leaves of two levels.
+      gets leaves of two levels. If it is a Decomposition.ChunkSizes with balance_neighbours,
+      NeighbourBalancing moves the chunk ends afterwards, i.e. the trees do not get exactly
+      the prescribed sizes.
 
     @param periodic_BC: [bool] or None
       One flag per axis. The leaves along periodic boundaries stay on tree 0.
@@ -181,12 +242,22 @@ def distribute_leaves_along_sfc(
             )
 
     # Tree j > 0 gets [ends[j-1], ends[j]); tree 0 gets the rest
-    if isinstance(decomposition, LevelWiseDecomposition):
+    level_wise = isinstance(decomposition, LevelWiseDecomposition)
+    if level_wise:
         # Finest level first. The sort is stable, i.e. keeps the curve order within a level
         sequence.sort(key=lambda leaf: -leaf[0])
         ends = _level_wise_chunk_ends(sequence, decomposition[1:])
     else:
         ends = _atomic_chunk_ends(atom_of_leaf, decomposition[1:])
+
+    if getattr(decomposition, "balance_neighbours", False):
+        ends = _balance_chunk_ends(
+            ends,
+            sequence if level_wise else atom_of_leaf,
+            dimension,
+            level_wise,
+            moved_nodes[0],
+        )
 
     start = 0
     for subtree, end in enumerate(ends, start=1):

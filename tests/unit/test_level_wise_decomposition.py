@@ -38,16 +38,19 @@ def adaptive_tree():
 def leaves_per_tree_and_level(tree, number_of_trees):
     weights, colours = TreeArrays.read_arrays(tree)
     return [
-        [int(((colour == t) & mask).sum()) for mask, colour in zip(
-            TreeArrays.leaf_masks(weights), colours
-        )]
+        [
+            int(((colour == t) & mask).sum())
+            for mask, colour in zip(TreeArrays.leaf_masks(weights), colours)
+        ]
         for t in range(number_of_trees)
     ]
 
 
 def split(number_of_trees):
     tree = adaptive_tree()
-    decomposition = Decomposition.level_wise_bottom_up_splitting(tree, number_of_trees)
+    decomposition = Decomposition.level_wise_bottom_up_splitting(
+        tree, number_of_trees, balance_neighbours=False
+    )
     SplitTrees.split_tree(tree, decomposition=decomposition)
     return decomposition, leaves_per_tree_and_level(tree, number_of_trees)
 

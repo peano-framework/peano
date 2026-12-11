@@ -1,0 +1,55 @@
+# ADR 0006: Neighbour balancing post-smooths all decompositions
+
+Status: proposed (implemented 2026-12-11)
+Date: 2026-12-11
+
+## Context
+
+The decompositions prescribe chunk sizes along the space-filling curve and never revisit them. The quantised
+one accepts every size within `maximum_imbalance`, the level-wise one leaves trees small whenever a level runs
+out of cells, and tree 0 takes the rest. Single black hole, one level of AMR, eight trees: the quantised
+chunks (tolerance 0.2) range from 2905 to 3645 cells, the level-wise ones from 717 to 5992.
+
+## Decision
+
+A separate pass, `NeighbourBalancing.balance_neighbouring_chunks()`, moves the cuts after the distribution:
+
+- A move picks a donor and a receiver and shifts all cuts between them by about the same number of cells,
+  each to a block boundary. The number starts at half the difference and is halved until a move is accepted.
+- It is accepted if the sizes, sorted from the largest to the smallest one, become lexicographically
+  smaller, the smallest size does not shrink and no tree becomes empty.
+- Blocks are one level (`BLOCK_LEVEL`) above the cells between which the decomposition cuts.
+- For the level-wise decomposition, no cut jumps over the boundary between two levels.
+
+All three splitting functions have the argument `balance_neighbours`, on by default. The pass runs in
+`distribute_leaves_along_sfc()`, which knows the curve and the cells on periodic boundaries. Hand-written
+lists of sizes are not touched.
+
+The pass terminates, as each accepted move makes the sorted sequence of sizes strictly smaller and there are
+finitely many placements of the cuts.
+
+## Consequences
+
+- The sizes which a splitting function returns are not the ones which the trees get.
+- The default results of all three decompositions change.
+- ADR 0004 says that level-wise trees do not grow beyond the equidistant size. With the pass, they do
+  (up to 3888 instead of 3354 cells in the example), but they still hold one level each.
+- With cuts at the cells themselves (`BLOCK_LEVEL = 0`), the quantised decomposition ends up practically
+  equidistant, i.e. loses its large blocks.
+- Greedy: the first accepted move is taken, pairs with the largest difference first. We do not claim an
+  optimum.
+
+## Results
+
+| decomposition | max/optimum before | after |
+|---|---|---|
+| equidistant | 1.006 | 1.006 |
+| level-wise | 1.786 | 1.159 |
+| quantised (tolerance 0.1) | 1.087 | 1.049 |
+| quantised (tolerance 0.2) | 1.087 | 1.049 |
+
+Shifting each cut by the same number of blocks instead yields 1.071 (tolerance 0.1) and 1.025 (0.2), as blocks
+in the refined region hold more leaves than others. All other cases which we have compared (AMR 0 and 1, 8, 12
+and 27 trees) are identical.
+
+Not measured: runtimes, and the number of splits and virtual cells which the changed cuts imply.
