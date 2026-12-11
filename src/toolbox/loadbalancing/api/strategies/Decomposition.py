@@ -216,7 +216,6 @@ def quantised_chunk_sizes(
 def quantised_splitting(
     peano_tree: Tree,
     number_of_subtrees: int,
-    dimension: int,
     maximum_imbalance: float = 0.1,
     verbose=False,
 ):
@@ -242,9 +241,6 @@ def quantised_splitting(
     @param number_of_subtrees: int
       Number of trees.
 
-    @param dimension: int
-      Spatial dimension.
-
     @param maximum_imbalance: float
       Relative deviation from the optimum which we tolerate for the quantised chunks.
 
@@ -263,7 +259,7 @@ def quantised_splitting(
         return (False, [])
 
     decomposition = quantised_chunk_sizes(
-        total_leaves, number_of_subtrees, dimension, maximum_imbalance
+        total_leaves, number_of_subtrees, peano_tree._dimension, maximum_imbalance
     )
     assert sum(decomposition) == total_leaves, "{} vs {}".format(
         sum(decomposition), total_leaves

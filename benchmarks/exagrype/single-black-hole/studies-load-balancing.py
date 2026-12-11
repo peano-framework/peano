@@ -3,7 +3,7 @@
 Compare the decompositions of the offline load balancing
 
 Runs the executables that single-black-hole.py generated with different
---decomposition and --split-mode settings. Each directory below the study
+--decomposition settings. Each directory below the study
 directory holds one build. For each build, each thread count and each
 repetition, the script runs the code and reports
 

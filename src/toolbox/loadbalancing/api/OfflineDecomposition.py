@@ -10,6 +10,7 @@ from toolbox.loadbalancing.api.input.RegularGridGenerator import *
 from toolbox.loadbalancing.api.input.CustomGridGenerator import *
 from toolbox.loadbalancing.api.visualize.TreeVisualizer import TreeVisualizer
 import toolbox.loadbalancing.api.strategies.SplitTrees as split_strategy
+from toolbox.loadbalancing.api.strategies.SplitPlan import extract_split_plan
 from toolbox.loadbalancing.api.strategies.Decomposition import equidistant_splitting, level_wise_bottom_up_splitting
 
 
@@ -110,8 +111,7 @@ def display_hardcoded_split_parameters(peano_tree: Tree, title: str) -> None:
         print("No splits to extract - tree has only one subtree")
         return
     
-    # Get the split parameters
-    splitting_trees, cell_counts, subtrees, bottom_up_flags = split_strategy.extract_split_instructions(peano_tree)
+    plan = extract_split_plan(peano_tree)
     
     print("\n" + title)
     print("-" * len(title))
@@ -121,16 +121,15 @@ def display_hardcoded_split_parameters(peano_tree: Tree, title: str) -> None:
     
     # Display parameters as C++ initializer lists for direct copy-paste into code
     print("Hardcoded Constructor Parameters:")
-    print(f"  splittingTrees = {{{', '.join(map(str, splitting_trees))}}}")
-    print(f"  numberOfCells = {{{', '.join(map(str, cell_counts))}}}")
-    print(f"  subTrees = {{{', '.join(map(str, subtrees))}}}")
+    print(f"  splittingTrees = {{{', '.join(str(split.parent) for split in plan)}}}")
+    print(f"  numberOfCells = {{{', '.join(str(split.number_of_cells) for split in plan)}}}")
+    print(f"  subTrees = {{{', '.join(str(split.target) for split in plan)}}}")
     print()
     
     # Display as individual tuples for better readability
     print("Individual Split Operations:")
-    for i in range(len(subtrees)):
-        mode = "bottom-up" if bottom_up_flags[i] else "top-down"
-        print(f"  split {i}: tree {splitting_trees[i]} → tree {subtrees[i]}; {cell_counts[i]} cells; {mode}")
+    for i, split in enumerate(plan):
+        print(f"  split {i}: tree {split.parent} → tree {split.target}; {split.number_of_cells} cells on level {split.level}")
     print()
 
 
@@ -146,7 +145,7 @@ def main():
     parser.add_argument("-s",   "--subtrees", 	dest="subtrees",      type=int,                                                   help="Total number of subtrees to create via splitting")
     parser.add_argument("-o",   "--output",     dest="output_yaml",     type=str,                           default="output.yaml",  help="Output YAML file path for storing split results and tree structure")
     parser.add_argument("--level-wise-bottom-up", dest="level_wise_bottom_up", action="store_true", default=False, help="Fill the trees level by level, starting with the finest one, instead of equidistantly along the whole curve")
-    parser.add_argument("--no-topology-update", dest="topology_update",             action="store_false",   default=True,           help="Disable topology preservation (skip non-leaf subtree propagation) during split_tree()")
+
 
     args = parser.parse_args()
 
@@ -280,7 +279,6 @@ def main():
         split_strategy.split_tree(
             tree,
             decomposition,
-                        enable_propagate_bottom_up=args.topology_update,
         )
 
         split_end_time = time.time()

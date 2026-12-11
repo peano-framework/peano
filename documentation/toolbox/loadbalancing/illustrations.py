@@ -39,6 +39,8 @@ import toolbox.loadbalancing.api.strategies.Decomposition as Decomposition
 import toolbox.loadbalancing.api.strategies.SplitPlan as SplitPlan
 import toolbox.loadbalancing.api.strategies.SplitTrees as SplitTrees
 import toolbox.loadbalancing.api.strategies.TreeArrays as TreeArrays
+import toolbox.loadbalancing.api.strategies.BottomUpPropagation as BottomUpPropagation
+import toolbox.loadbalancing.api.strategies.LeavesAlongSFC as LeavesAlongSFC
 from toolbox.loadbalancing.api.strategies.SplitTrees import generate_tree_yaml
 from toolbox.loadbalancing.api.visualize import DecompositionVisualizer
 
@@ -253,9 +255,9 @@ def flowchart_picture():
         ("split_tree()", "along the curve"),
     ], green, 3.1)
     hierarchy = row(9.5, [("Hierarchy optimisation", "enable_optimize_hierarchy=True")], green, 5.6, True)
-    roots = row(8.0, [("Bottom-up propagation", "pass 2: bottom_up_propagation=True")], green, 5.6, True)
-    topology = row(6.5, [("Multiscale tree topology", "pass 3: multiscale_tree_topology=True\n(needs pass 2)")], green, 5.6, True)
-    numbering = row(5.0, [("Renumbering", "renumber_in_issue_order()\n(runs after pass 2 or 3)")], green, 5.6)
+    roots = row(8.0, [("Bottom-up propagation", "pass 2 (always)")], green, 5.6)
+    topology = row(6.5, [("Multiscale tree topology", "pass 3: multiscale_tree_topology=True")], green, 5.6, True)
+    numbering = row(5.0, [("Renumbering", "renumber_in_issue_order()")], green, 5.6)
     plan = row(3.5, [("Plan", "extract_split_plan()")], yellow, 5.6)
     output = row(2.0, [("Output", "create_constructor_initialisation_string()\nassign_trees_to_ranks_round_Robin()")], yellow, 5.6)
     run = row(0.5, [("Run", "C++ class Hardcoded issues the splits")], red, 5.6)
@@ -390,8 +392,10 @@ def bottom_up_picture():
     figure, axes = plt.subplots(2, 3, figsize=(11, 7.5))
     for row, propagate in enumerate([False, True]):
         tree = regular_tree()
-        decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=5, dimension=2, maximum_imbalance=0.3)
-        SplitTrees.split_tree(tree, decomposition=decomposition, bottom_up_propagation=propagate)
+        decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=5, maximum_imbalance=0.3)
+        LeavesAlongSFC.distribute_leaves_along_sfc(tree, decomposition)
+        if propagate:
+            BottomUpPropagation.bottom_up_propagation(tree)
         draw_levels(axes[row], tree, "after the distribution of the leaves" if not propagate else "after bottom_up_propagation()")
     figure.suptitle("All cells of a regular 2d mesh (729 leaves), five trees. Inner cells of one tree's leaves become its root cells", fontsize=10)
     figure.tight_layout()
@@ -410,7 +414,7 @@ def multiscale_picture():
         decomposition = [729 - sum(sizes)] + sizes
         SplitTrees.split_tree(
             tree, decomposition=decomposition,
-            bottom_up_propagation=True, multiscale_tree_topology=multiscale,
+            multiscale_tree_topology=multiscale,
         )
         plan = SplitPlan.extract_split_plan(tree)
         mesh = figure.add_subplot(2, 2, 1 + column)
@@ -432,7 +436,9 @@ def renumber_picture():
     figure, axes = plt.subplots(1, 3, figsize=(15, 5))
     tree = regular_tree()
     sizes = [36, 45] * 8
-    SplitTrees.split_tree(tree, decomposition=[729 - sum(sizes)] + sizes)
+    LeavesAlongSFC.distribute_leaves_along_sfc(tree, [729 - sum(sizes)] + sizes)
+    tree._subtree_count = len(sizes) + 1
+    tree.update_split_pattern()
     MultiscaleTreeTopology.multiscale_tree_topology(tree)
     draw_leaves(axes[0], tree, "after multiscale_tree_topology():\nthe numbers of the distribution of the leaves", 17, label_trees=True)
     mapping = SplitPlan.renumber_in_issue_order(tree)
@@ -448,35 +454,22 @@ def renumber_picture():
 
 
 def split_plan_picture():
-    """! The gates of the splits: maximum mesh width per split, early forks against forks at the finest level"""
-    figure, axes = plt.subplots(1, 2, figsize=(14, 4.5), sharey=True)
-    for ax, early in zip(axes, [False, True]):
-        tree = adaptive_tree()
-        decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12, dimension=2)
-        SplitTrees.split_tree(tree, decomposition=decomposition, bottom_up_propagation=early)
-        configuration, _ = Hardcoded.create_constructor_initialisation_string(
-            tree, list(range(1, 12)), early_forks=early
-        )
-        widths = [float(w) for w in configuration.rsplit("{", 1)[1].rstrip("}").split(",")]
-        plan = (
-            SplitPlan.extract_split_plan(tree)
-            if early
-            else None
-        )
-        x = np.arange(len(widths))
-        ax.bar(x, widths, color=[colours_of(12)(i + 1) for i in range(len(widths))], edgecolor="black", linewidth=0.4)
-        ax.set_yscale("log")
-        ax.set_ylim(0.01, 0.2)
-        ax.set_xlabel("split (= number of the created tree minus one)")
-        ax.set_xticks(x)
-        ax.set_xticklabels([str(i + 1) for i in x])
-        ax.set_title(
-            "early_forks=True: each split waits for the level of its root cells"
-            if early
-            else "early_forks=False: each split waits for the finest level of the plan",
-            fontsize=10,
-        )
-    axes[0].set_ylabel("maximum mesh width of the split")
+    """! The gates of the splits: maximum mesh width per split"""
+    figure, ax = plt.subplots(figsize=(7, 4.5))
+    tree = adaptive_tree()
+    decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12)
+    SplitTrees.split_tree(tree, decomposition=decomposition)
+    configuration, _ = Hardcoded.create_constructor_initialisation_string(tree, list(range(1, 12)))
+    widths = [float(w) for w in configuration.rsplit("{", 1)[1].rstrip("}").split(",")]
+    x = np.arange(len(widths))
+    ax.bar(x, widths, color=[colours_of(12)(i + 1) for i in range(len(widths))], edgecolor="black", linewidth=0.4)
+    ax.set_yscale("log")
+    ax.set_ylim(0.01, 0.2)
+    ax.set_xlabel("split (= number of the created tree minus one)")
+    ax.set_xticks(x)
+    ax.set_xticklabels([str(i + 1) for i in x])
+    ax.set_title("Each split waits for the level of its root cells", fontsize=10)
+    ax.set_ylabel("maximum mesh width of the split")
     figure.tight_layout()
     figure.savefig(picture("split-plan"), dpi=110, bbox_inches="tight")
     plt.close(figure)
@@ -494,17 +487,15 @@ def tree_visualiser_picture():
 
 
 def logger_pictures():
-    """! The pictures the load balancing API writes on its own if Peano's logger runs in visualisation mode"""
+    """! The picture the load balancing API writes on its own if Peano's logger runs in visualisation mode"""
     peano4.api.Logger().verbosity = peano4.api.LoggerVerbosity.VISUALISATION
-    with tempfile.TemporaryDirectory() as work:
-        for name, propagate in [("logger-leaves-only", False), ("logger-bottom-up", True)]:
-            tree = adaptive_tree("adaptive-mesh")
-            decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12, dimension=2)
-            SplitTrees.split_tree(tree, decomposition=decomposition, bottom_up_propagation=propagate)
-            Hardcoded.create_constructor_initialisation_string(
-                tree, list(range(1, 12)), visualisation_file=picture(name)
-            )
-            os.remove(os.path.splitext(picture(name))[0] + ".pdf")
+    tree = adaptive_tree("adaptive-mesh")
+    decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12)
+    SplitTrees.split_tree(tree, decomposition=decomposition)
+    Hardcoded.create_constructor_initialisation_string(
+        tree, list(range(1, 12)), visualisation_file=picture("logger-bottom-up")
+    )
+    os.remove(os.path.splitext(picture("logger-bottom-up"))[0] + ".pdf")
     peano4.api.Logger().verbosity = peano4.api.LoggerVerbosity.OFF
 
 

@@ -16,14 +16,10 @@ from .SplitPlan import renumber_in_issue_order
 def split_tree(
     peano_tree: Tree,
     decomposition,
-    enable_propagate_bottom_up: bool = False,
     enable_optimize_hierarchy: bool = False,
     require_all_children_for_hierarchy_optimization: bool = True,
     periodic_BC: list[bool] | None = None,
-    bottom_up_propagation: bool = False,
     multiscale_tree_topology: bool = False,
-    #    enable_extract_split_instructions: bool = False,
-    #    destination_ranks: list[int] | None = None,
     verbose: bool = False,
 ) -> tuple[str, str]:
     """
@@ -32,46 +28,35 @@ def split_tree(
     Stages:
     1. distribute_leaves_along_sfc(): Hand the leaves out to the subtrees depth-first
        along the Peano space-filling curve. This is the only traversal order.
-    2. _propagate_bottom_up(): Propagate subtree ownership to internal nodes.
-    3. _optimize_hierarchy() (optional): Further reduce split complexity by
+    2. _optimize_hierarchy() (optional): Further reduce split complexity by
        promoting complete child sets up the hierarchy.
-     4. create_constructor_initialisation_string() (optional): Derive full
-         hardcoded constructor configuration from the transformed tree.
+    3. bottom_up_propagation(): Hand the ancestors of the leaves to the tree of their
+       descendants if all of them agree. Without it, the plan could not obey the rule of
+       ADR 0005.
+    4. multiscale_tree_topology() (optional).
+    5. renumber_in_issue_order(): Number the trees in the order of their splits.
 
     Args:
         peano_tree: Tree to split (modified in place).
-        number_of_subtrees: Total number of subtrees to create.
-        enable_propagate_bottom_up: If True, enable Stage II bottom-up subtree
-            propagation after leaf redecomposition.
-        enable_optimize_hierarchy: If True, enable Stage III hierarchical
+        decomposition: Number of leaves per subtree.
+        enable_optimize_hierarchy: If True, enable hierarchical
             optimisation to minimise split operations through hierarchy lifting.
         periodic_BC: One flag per axis. Peano never hands over cells along a
             periodic boundary, so these cells stay on tree 0. If you pass the
-            periodic boundary conditions of your experiment, Stage I keeps
+            periodic boundary conditions of your experiment, Stage 1 keeps
             the leaves along periodic boundaries on tree 0, too, and counts
             them towards tree 0's share. None means no periodic boundaries.
-        bottom_up_propagation: If True, hand the ancestors of the leaves to the tree of their
-            descendants if all of them agree (second pass of the quantised decomposition, see
-            BottomUpPropagation.bottom_up_propagation()). The trees then fork as soon as the mesh has
-            reached the level of their root cells (create_constructor_initialisation_string(), `early_forks`),
-            and the trees are numbered in the order of issue.
         multiscale_tree_topology: If True, additionally fuse the partitions into a multiscale tree topology of trees which fork
-            one coarse cell and split again (third pass, MultiscaleTreeTopology.multiscale_tree_topology()).
+            one coarse cell and split again (MultiscaleTreeTopology.multiscale_tree_topology()).
         require_all_children_for_hierarchy_optimization: Stage III guard for
             parent promotion. If True (default), a parent is only considered if
             all 3^d children exist. If False, Stage III may also promote mixed
             parents with partial child sets.
-        enable_extract_split_instructions: If True, run Stage IV and return the
-            derived `(hardcoded_config, hardcoded_mode)`.
-        destination_ranks: Optional destination rank list for Stage IV. If not
-            provided, it defaults to target subtree IDs.
-        verbose: If True, Stage IV prints extracted hardcoded parameters.
+        verbose: If True, print the decomposition.
 
     Notes:
-        - All stages after Stage I are optional.
-        - The tree is modified in place by the enabled transformation stages.
+        - The tree is modified in place.
         - If number_of_subtrees <= 1, no transformation stage runs.
-        - Stage III requires Stage II to have been applied first for correctness.
 
 
     @todo Dmitry We have to update the docu once we have converged the codes.
@@ -95,9 +80,6 @@ def split_tree(
     if not has_leaves_to_split:
         return no_split_result("No leaf nodes found in subtree 0 to split.")
 
-    #    if enable_propagate_bottom_up:
-    #        _propagate_bottom_up(peano_tree)
-
     if enable_optimize_hierarchy:
         _optimize_hierarchy(
             peano_tree,
@@ -107,31 +89,15 @@ def split_tree(
     # Update tree metadata after all stages
     peano_tree._subtree_count = len(decomposition)
     peano_tree.update_split_pattern()
-    if bottom_up_propagation or multiscale_tree_topology:
-        _bottom_up_propagation(peano_tree)
-        if multiscale_tree_topology:
-            _multiscale_tree_topology(peano_tree)
-        renumber_in_issue_order(peano_tree)
+    _bottom_up_propagation(peano_tree)
+    if multiscale_tree_topology:
+        _multiscale_tree_topology(peano_tree)
+    renumber_in_issue_order(peano_tree)
 
     if verbose:
         print(f"Splitting complete. Subtree count: {peano_tree._subtree_count}")
         print(f"Leaf decomposition: {moved_nodes}")
         print(f"Split pattern: {peano_tree._split_pattern}")
-
-    # if enable_extract_split_instructions:
-    #    from toolbox.loadbalancing.api.output.Hardcoded import create_constructor_initialisation_string##
-
-    #    if destination_ranks is None:
-    #        _, _, _, subtrees = extract_split_instructions(peano_tree)
-    #        destination_ranks = [int(subtree) for subtree in subtrees]
-
-    #    return create_constructor_initialisation_string(
-    #        peano_tree,
-    #        destination_ranks,
-    #        verbose=verbose,
-    #    )
-
-    # return ("", "")
 
 
 def propagate_bottom_up(peano_tree: Tree) -> None:
@@ -615,194 +581,3 @@ def reset_tree_to_single_subtree(peano_tree: Tree) -> Tree:
     print(f"New split pattern: {peano_tree._split_pattern}")
 
     return peano_tree
-
-
-def extract_split_instructions(
-    peano_tree: Tree,
-) -> tuple[list[int], list[int], list[int], list[bool]]:
-    """
-    Stage IV of the staged load-balancing workflow.
-
-    Derive the enumerated splits for Peano's hardcoded load balancer from a split tree.
-
-    The function scans the tree arrays and reconstructs a sequence of splits
-    which replays the observed decomposition with
-    toolbox::loadbalancing::strategies::Hardcoded. Entry k of each returned
-    list describes the kth split. The C++ strategy decides itself when to
-    issue the kth split, i.e. there is no notion of mesh sweeps here.
-
-    A split is emitted whenever, on some level, a cell with `subtree_id > 0` exists
-    whose parent exists and has a different subtree id (i.e. the subtree gets introduced
-    across a parent–child edge). Level 0 has no parent; any cells with `subtree_id > 0`
-    on level 0 are treated as introduced from subtree 0.
-
-    **BottomUp vs AggressiveTopDown extraction**
-
-    The level at which a split is emitted depends on how many distinct introduction
-    levels the subtree has:
-
-    - *AggressiveTopDown* (single introduction level): a split is emitted at that one
-      level.
-    - *BottomUp* (multiple introduction levels): the subtree's forest of root cells does
-      not all reside on the same level. In BottomUp mode, Peano propagates the split
-      upward from the finest level automatically, so there must be no split instruction
-      higher up the tree. A **single** split is therefore emitted at the **finest**
-      introduction level (the deepest level at which any root cell of the subtree
-      borders a parent of a different subtree). Coarser introduction levels are
-      suppressed.
-
-    The splits are ordered from coarse to fine emission level and, within a level,
-    by subtree id.
-
-    Mapping:
-    - `splittingTrees` is the unique parent subtree id for all introduced cells on the
-      emitted level, or 0 if ambiguous.
-    - `numberOfCells` is the count of introduced cells on the emitted level.
-    - `subTrees` are subtree ids (not MPI ranks); map them to destination ranks
-      separately.
-    - `bottomUpFlags` is a per-split boolean that is `True` when the corresponding
-      subtree has multiple introduction levels (BottomUp) and `False` otherwise
-      (AggressiveTopDown).
-
-    Args:
-        peano_tree: Input tree with subtree assignments.
-
-    Returns:
-        Tuple `(splittingTrees, numberOfCells, subTrees, bottomUpFlags)`
-        suitable for building a `Hardcoded` configuration.
-
-    Note:
-        This helper is intended for *offline replay* of an already-computed split pattern.
-        It does not modify the tree.
-    """
-    if peano_tree._subtree_count <= 1:
-        print("No splits to extract - tree has only one subtree")
-        return ([], [], [], [])
-
-    dim = peano_tree._dimension
-    max_level = peano_tree._max_level
-
-    def count_cells_on_level(subtree_id: int, level: int) -> int:
-        """Count existing cells (weight==1) on a given level that belong to subtree_id."""
-        size = 3 ** (level + 1)
-        count = 0
-        if dim == 2:
-            for a in range(size):
-                for b in range(size):
-                    w, s = peano_tree._tree_arrays[level][a][b]
-                    if w == 1 and s == subtree_id:
-                        count += 1
-        else:
-            for a in range(size):
-                for b in range(size):
-                    for c in range(size):
-                        w, s = peano_tree._tree_arrays[level][a][b][c]
-                        if w == 1 and s == subtree_id:
-                            count += 1
-        return count
-
-    def parent_subtrees_for_introduced_cells(
-        subtree_id: int, level: int
-    ) -> tuple[int, set[int]]:
-        """
-        Return (count, parent_ids) for cells of subtree_id at given level that are
-        'introduced' wrt their parent: parent exists and parent_subtree != subtree_id.
-        """
-        if level <= 0:
-            return (0, set())
-
-        size = 3 ** (level + 1)
-        count = 0
-        parent_ids: set[int] = set()
-
-        if dim == 2:
-            for a in range(size):
-                for b in range(size):
-                    w, s = peano_tree._tree_arrays[level][a][b]
-                    if w != 1 or s != subtree_id:
-                        continue
-                    pa, pb = a // 3, b // 3
-                    pw, ps = peano_tree._tree_arrays[level - 1][pa][pb]
-                    if pw == 1 and ps != subtree_id:
-                        count += 1
-                        parent_ids.add(ps)
-        else:
-            for a in range(size):
-                for b in range(size):
-                    for c in range(size):
-                        w, s = peano_tree._tree_arrays[level][a][b][c]
-                        if w != 1 or s != subtree_id:
-                            continue
-                        pa, pb, pc = a // 3, b // 3, c // 3
-                        pw, ps = peano_tree._tree_arrays[level - 1][pa][pb][pc]
-                        if pw == 1 and ps != subtree_id:
-                            count += 1
-                            parent_ids.add(ps)
-
-        return (count, parent_ids)
-
-    split_operations = []
-
-    for target_subtree in range(1, peano_tree._subtree_count):
-        # ------------------------------------------------------------------
-        # Collect *all* levels at which this subtree is "introduced", i.e.
-        # levels where at least one cell of the subtree borders a parent cell
-        # that belongs to a different subtree (or level 0, which has no parent).
-        # ------------------------------------------------------------------
-        introductions: dict[int, tuple[int, set[int]]] = {}
-
-        # Level 0: no parent edge – any existing cells are introduced from subtree 0.
-        moved_level0 = count_cells_on_level(target_subtree, level=0)
-        if moved_level0 > 0:
-            introductions[0] = (moved_level0, {0})
-
-        # Levels >= 1: introduced across parent–child edges.
-        for level in range(1, max_level):
-            moved_cells, parent_ids = parent_subtrees_for_introduced_cells(
-                target_subtree, level
-            )
-            if moved_cells > 0:
-                introductions[level] = (moved_cells, parent_ids)
-
-        if not introductions:
-            continue
-
-        # ------------------------------------------------------------------
-        # Decide the emission level.
-        #
-        # AggressiveTopDown – subtree roots all live on one level: emit there.
-        #
-        # BottomUp – roots span multiple levels (bottom-up propagation left
-        # some coarser cells partially assigned).  In BottomUp mode Peano
-        # propagates the split upward by itself, so the forest of the new
-        # subtree must appear only once – at the finest introduction level.
-        # Coarser introduction levels are therefore suppressed.
-        # ------------------------------------------------------------------
-        is_bottom_up = len(introductions) > 1
-        emit_level = (
-            max(introductions.keys())
-            if is_bottom_up
-            else next(iter(introductions.keys()))
-        )
-
-        num_cells, parent_ids = introductions[emit_level]
-        source_subtree = next(iter(parent_ids)) if len(parent_ids) == 1 else 0
-
-        split_operations.append(
-            {
-                "source_subtree": source_subtree,
-                "target_subtree": target_subtree,
-                "num_cells": num_cells,
-                "level": emit_level,
-                "is_bottom_up": is_bottom_up,
-            }
-        )
-
-    split_operations.sort(key=lambda op: (op["level"], op["target_subtree"]))
-
-    splittingTrees = [op["source_subtree"] for op in split_operations]
-    numberOfCells = [op["num_cells"] for op in split_operations]
-    subTrees = [op["target_subtree"] for op in split_operations]
-    bottomUpFlags = [op["is_bottom_up"] for op in split_operations]
-
-    return (splittingTrees, numberOfCells, subTrees, bottomUpFlags)

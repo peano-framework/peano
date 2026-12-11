@@ -38,22 +38,6 @@ def assign_trees_to_ranks_round_Robin(
     return result
 
 
-def _finest_mesh_width(peano_tree: "Tree") -> float:
-    """!
-    Mesh width on the finest level of the tree
-
-    Level k of the tree arrays (k=0 is the coarsest) has 3^(k+1) cells per
-    axis, i.e. the finest level has the width domain_size / 3^max_level.
-    Hardcoded takes this width as maximum mesh width of each split: a split
-    goes out as soon as the spacetree has reached the finest level of the
-    plan, without waiting for the mesh to become stationary.
-
-    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
-      Tree after the split.
-    """
-    return peano_tree._domain_size[0] / 3**peano_tree._max_level
-
-
 def _mesh_width_of_level(peano_tree: "Tree", level: int) -> float:
     """!
     Mesh width of the cells of one level of the tree arrays
@@ -101,16 +85,6 @@ def _format_initialisation_lists(
         + ", "
         + initialiser_list(destination_ranks)
     )
-
-
-def _markers_from_flags(bottom_up_flags):
-    """!
-    Translate the per-split flags of extract_split_instructions() into markers
-
-    @param bottom_up_flags: [bool]
-      True means that the corresponding split is a bottom-up split.
-    """
-    return [BottomUp if bottom_up else TopDown for bottom_up in bottom_up_flags]
 
 
 def _normalise_markers(modes, number_of_splits):
@@ -271,7 +245,6 @@ def create_constructor_initialisation_string(
     modes=None,
     number_of_ranks: int | None = None,
     visualisation_file: str | None = None,
-    early_forks: bool | None = None,
 ) -> tuple[str, str]:
     """!
     Construct the constructor arguments for an instance of Hardcoded
@@ -282,13 +255,11 @@ def create_constructor_initialisation_string(
     toolbox::loadbalancing::strategies::Hardcoded decides itself when it
     issues the kth split.
 
-    By default, the mode of each split is inferred (see image below):
-    - `AggressiveTopDown`: all subtrees assigned to rank k start on the same level l.
-    - `BottomUp`: subtrees assigned to rank k start on different levels.
-
-    @image html src/toolbox/loadbalancing/api/output/create_constructor_initialisation_string.png
-
-    You can overwrite the inferred modes through modes.
+    The splits follow ADR 0005 (SplitPlan.extract_split_plan()): Each split gets the mesh
+    width of the finest level which holds a root cell of the new tree, i.e. it fires as soon
+    as the mesh has reached this level, and it hands over the cells of the new tree on
+    this level. The parent of a split can be any tree. The splits are bottom-up unless
+    you overwrite the modes through modes.
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
       Tree after the split, i.e. after SplitTrees.split_tree().
@@ -300,18 +271,13 @@ def create_constructor_initialisation_string(
       Print the extracted splits.
 
     @param modes: None, str or [str]
-      None infers the mode of each split. Otherwise, pass a single marker
+      None makes all splits bottom-up. Otherwise, pass a single marker
       TopDown ("top-down") or BottomUp ("bottom-up") which holds for all
       splits, or a sequence with one marker per split.
 
     @param number_of_ranks: int or None
       Number of MPI ranks. None derives it from the largest destination
       rank. See _validate_round_robin() for why we need it.
-
-    Each split also gets the mesh width of the finest level of the tree as
-    maximum mesh width (the last constructor argument of Hardcoded). A split
-    is then due as soon as the spacetree has reached the finest level of
-    the plan, instead of once the mesh is stationary.
 
     @param visualisation_file: str or None
       Only used if peano4.api.Logger() runs with
@@ -321,49 +287,18 @@ def create_constructor_initialisation_string(
       and opens it in a window. None writes `<name of the tree>-decomposition.png`
       into the current directory. Under any other verbosity, nothing is drawn.
 
-    @param early_forks: bool or None
-      False emits the splits of the leaves, i.e. extract_split_instructions(): all trees
-      are children of tree 0, and each split fires once the mesh has reached the finest level of the plan.
-      True emits the splits of the roots (SplitPlan.extract_split_plan()), as the bottom-up
-      propagation and the multiscale tree topology of the quantised decomposition (ADR 0003) produce them: each split gets
-      the mesh width of the level of its roots and hands over cells of this level, i.e. it fires as soon
-      as the mesh has reached this level, and the parent of a split can be any tree. The splits are
-      bottom-up unless you overwrite the modes. None follows the tree, which remembers that
-      bottom_up_propagation() has run.
-
     @return `(hardcoded_config, hardcoded_mode)` where hardcoded_config is the
       complete constructor argument string and hardcoded_mode is the mode
       argument within this string.
     """
-    from toolbox.loadbalancing.api.strategies.SplitTrees import (
-        extract_split_instructions,
-    )
     from toolbox.loadbalancing.api.strategies.SplitPlan import extract_split_plan
 
-    if early_forks is None:
-        early_forks = getattr(peano_tree, "_early_forks", False)
-
-    if early_forks:
-        plan = extract_split_plan(peano_tree)
-        parent_trees = [split.parent for split in plan]
-        subpartition_sizes = [split.number_of_cells for split in plan]
-        subtrees = [split.target for split in plan]
-        mesh_widths = [_mesh_width_of_level(peano_tree, split.level) for split in plan]
-        if modes is None:
-            modes = BottomUp
-    else:
-        (
-            parent_trees,
-            subpartition_sizes,
-            subtrees,
-            bottom_up_flags,
-        ) = extract_split_instructions(peano_tree)
-        mesh_widths = [_finest_mesh_width(peano_tree)] * len(subtrees)
-
-    if modes is None:
-        markers = _markers_from_flags(bottom_up_flags)
-    else:
-        markers = _normalise_markers(modes, len(subtrees))
+    plan = extract_split_plan(peano_tree)
+    parent_trees = [split.parent for split in plan]
+    subpartition_sizes = [split.number_of_cells for split in plan]
+    subtrees = [split.target for split in plan]
+    mesh_widths = [_mesh_width_of_level(peano_tree, split.level) for split in plan]
+    markers = _normalise_markers(BottomUp if modes is None else modes, len(subtrees))
     hardcoded_mode = _format_modes(markers)
 
     destination_ranks = _normalise_destination_ranks(destination_ranks, subtrees)

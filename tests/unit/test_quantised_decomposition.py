@@ -113,12 +113,10 @@ def test_old_decomposition_was_worse_than_the_new_one():
 
 def test_quantised_splitting_of_a_tree():
     tree = regular_tree(2, 3)
-    chunks = Decomposition.quantised_splitting(tree, number_of_subtrees=4, dimension=2)
+    chunks = Decomposition.quantised_splitting(tree, number_of_subtrees=4)
     assert sum(chunks) == 729
     assert chunks == [180, 180, 180, 189]
-    assert Decomposition.quantised_splitting(
-        tree, number_of_subtrees=1, dimension=2
-    ) == ("", "")
+    assert Decomposition.quantised_splitting(tree, number_of_subtrees=1) == ("", "")
 
 
 # Along the curve
@@ -164,13 +162,15 @@ def test_sfc_distribution_cuts_between_atoms_on_an_adaptive_mesh():
 
 def test_bottom_up_propagation_hands_complete_blocks_to_their_tree():
     tree = regular_tree(2, 3)
-    SplitTrees.split_tree(tree, decomposition=[180, 180, 180, 189])
+    # The leaves only, i.e. split_tree() without its bottom-up propagation
+    LeavesAlongSFC.distribute_leaves_along_sfc(tree, [180, 180, 180, 189])
+    tree._subtree_count = 4
+    tree.update_split_pattern()
     weights, colours = TreeArrays.read_arrays(tree)
     assert (colours[1] == 0).all() and (colours[0] == 0).all()
 
     changed = BottomUpPropagation.bottom_up_propagation(tree)
     assert changed > 0
-    assert tree._early_forks
     weights, colours = TreeArrays.read_arrays(tree)
     # The leaves are unchanged
     assert leaves_per_tree(tree) == [180, 180, 180, 189]
@@ -193,7 +193,6 @@ def test_multiscale_split_plan_hands_over_cells_of_a_coarse_level():
     SplitTrees.split_tree(
         tree,
         decomposition=[180, 180, 180, 189],
-        bottom_up_propagation=True,
     )
     plan = SplitPlan.extract_split_plan(tree)
     assert [split.target for split in plan] == [1, 2, 3]
@@ -208,7 +207,7 @@ def test_split_plan_counts_cells_of_the_finest_root_level():
     tree = regular_tree(2, 3)
     # 90 = one cell of level 0 (81 leaves) and one cell of level 1 (9 leaves)
     SplitTrees.split_tree(
-        tree, decomposition=[549, 90, 90], bottom_up_propagation=True
+        tree, decomposition=[549, 90, 90]
     )
     plan = SplitPlan.extract_split_plan(tree)
     first = plan[0]
@@ -248,7 +247,6 @@ def test_hardcoded_string_forks_on_the_level_of_the_roots():
     SplitTrees.split_tree(
         tree,
         decomposition=[180, 180, 180, 189],
-        bottom_up_propagation=True,
     )
     configuration, mode = Hardcoded.create_constructor_initialisation_string(
         tree, Hardcoded.assign_trees_to_ranks_round_Robin(4, 1), number_of_ranks=1
@@ -257,15 +255,6 @@ def test_hardcoded_string_forks_on_the_level_of_the_roots():
     assert mode == "peano4::SplitInstruction::Mode::BottomUp"
     # Level 1 of the tree arrays has 9 cells per axis
     assert "{3.0, 3.0, 3.0}" in configuration
-
-
-def test_without_the_second_pass_the_trees_fork_on_the_finest_level():
-    tree = regular_tree(2, 3)
-    SplitTrees.split_tree(tree, decomposition=[180, 180, 180, 189])
-    configuration, _ = Hardcoded.create_constructor_initialisation_string(
-        tree, Hardcoded.assign_trees_to_ranks_round_Robin(4, 1), number_of_ranks=1
-    )
-    assert "{1.0, 1.0, 1.0}" in configuration
 
 
 # Pass 3
@@ -280,7 +269,6 @@ def two_trees_per_cell(extra_trees):
     SplitTrees.split_tree(
         tree,
         decomposition=[729 - sum(sizes)] + sizes,
-        bottom_up_propagation=True,
         multiscale_tree_topology=True,
     )
     return tree
@@ -343,7 +331,6 @@ def test_multiscale_tree_topologies_nest():
     SplitTrees.split_tree(
         tree,
         decomposition=[rest] + sizes,
-        bottom_up_propagation=True,
         multiscale_tree_topology=True,
     )
     plan = SplitPlan.extract_split_plan(tree)

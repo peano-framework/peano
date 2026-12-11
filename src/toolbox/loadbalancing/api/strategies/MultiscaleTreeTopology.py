@@ -122,8 +122,7 @@ def multiscale_tree_topology(
     @return [Chain]
       The maximal chains (the nested ones are attached to them).
     """
-    if not getattr(peano_tree, "_early_forks", False):
-        bottom_up_propagation(peano_tree)
+    bottom_up_propagation(peano_tree)
 
     weights, colours = TreeArrays.read_arrays(peano_tree)
     leaf_mask = TreeArrays.leaf_masks(weights)

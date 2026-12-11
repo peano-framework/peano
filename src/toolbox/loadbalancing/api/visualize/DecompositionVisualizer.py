@@ -276,18 +276,11 @@ def _draw_topology(ax, tree, colour_map):
       One colour per tree.
     """
     from toolbox.loadbalancing.api.strategies.SplitPlan import extract_split_plan
-    from toolbox.loadbalancing.api.strategies.SplitTrees import (
-        extract_split_instructions,
-    )
 
-    # The same distinction as in Hardcoded.create_constructor_initialisation_string()
-    if getattr(tree, "_early_forks", False):
-        plan = extract_split_plan(tree)
-        parents = [split.parent for split in plan]
-        sizes = [split.number_of_cells for split in plan]
-        subtrees = [split.target for split in plan]
-    else:
-        parents, sizes, subtrees, _ = extract_split_instructions(tree)
+    plan = extract_split_plan(tree)
+    parents = [split.parent for split in plan]
+    sizes = [split.number_of_cells for split in plan]
+    subtrees = [split.target for split in plan]
     number_of_trees = max(int(tree.number_of_subtrees), 1)
     counts = np.asarray(tree._split_pattern, dtype=int)
 

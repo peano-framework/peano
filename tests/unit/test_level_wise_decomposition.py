@@ -55,15 +55,16 @@ def split(number_of_trees):
 def test_a_tree_does_not_continue_on_the_next_coarser_level():
     # 153 leaves, 5 trees: trees 1 and 2 fill up from the finest level, tree 3
     # gets the remaining 19 fine leaves, tree 4 is full on level 1, and tree 0
-    # takes the rest
+    # takes the rest. The trees are numbered in the order in which they fork,
+    # i.e. the coarse tree 4 of the decomposition becomes tree 1.
     decomposition, leaves = split(5)
     assert decomposition == [42, 31, 31, 19, 30]
     assert leaves == [
         [0, 42, 0],
+        [0, 30, 0],
         [0, 0, 31],
         [0, 0, 31],
         [0, 0, 19],
-        [0, 30, 0],
     ]
 
 

@@ -109,11 +109,6 @@ RuntimeLoadBalancings = {
     "spread-out-once-grid-stagnates": "toolbox::loadbalancing::strategies::SpreadOutOnceGridStagnates",
 }
 
-SplitModes = {
-    "bottom-up": Hardcoded.BottomUp,
-    "top-down": Hardcoded.TopDown,
-    "inferred": None,
-}
 
 Verbosities = {mode.name.lower(): mode for mode in peano4.api.LoggerVerbosity}
 
@@ -268,7 +263,7 @@ def parse_arguments():
         "--decomposition",
         choices=["equidistant", "quantised", "level-wise-bottom-up"],
         default="equidistant",
-        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. quantised: chunk sizes are multiples of 3^(k*d) cells as coarse as --quantised-tolerance allows, i.e. trees hold (almost) complete subtrees and few virtual cells. The trees fork as early as possible: quantised implies --bottom-up-propagation. level-wise-bottom-up: equidistant chunk sizes, but the finest level is handed out first, and a tree never continues on the next coarser level, i.e. it stays smaller if its level runs out of cells. The last tree takes the rest.",
+        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. quantised: chunk sizes are multiples of 3^(k*d) cells as coarse as --quantised-tolerance allows, i.e. trees hold (almost) complete subtrees and few virtual cells. level-wise-bottom-up: equidistant chunk sizes, but the finest level is handed out first, and a tree never continues on the next coarser level, i.e. it stays smaller if its level runs out of cells. The last tree takes the rest.",
     )
     balancing.add_argument(
         "--quantised-tolerance",
@@ -277,20 +272,9 @@ def parse_arguments():
         help="Largest relative deviation of a quantised chunk from the optimum (--decomposition quantised).",
     )
     balancing.add_argument(
-        "--bottom-up-propagation",
-        action="store_true",
-        help="Second pass of the quantised decomposition: the trees fork as soon as the mesh has reached the level of their root cells instead of waiting for the finest level (offline load balancing, bottom-up splits only).",
-    )
-    balancing.add_argument(
         "--multiscale-tree-topology",
         action="store_true",
-        help="Third pass of the quantised decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy. Implies --bottom-up-propagation.",
-    )
-    balancing.add_argument(
-        "--split-mode",
-        choices=["bottom-up", "top-down", "inferred"],
-        default="bottom-up",
-        help="How Peano picks the cells of a split (offline load balancing only).",
+        help="Third pass of the quantised decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy.",
     )
     balancing.add_argument(
         "--trees",
@@ -358,15 +342,6 @@ def parse_arguments():
         parser.error("--trees has to be at least 2 for the offline load balancing")
     if arguments.mesh_file is not None and arguments.load_balancing != "offline":
         parser.error("--mesh-file requires --load-balancing offline")
-    arguments.bottom_up_propagation = (
-        arguments.bottom_up_propagation
-        or arguments.multiscale_tree_topology
-        or arguments.decomposition == "quantised"
-    )
-    if arguments.bottom_up_propagation and arguments.split_mode != "bottom-up":
-        parser.error(
-            "--bottom-up-propagation, --multiscale-tree-topology and --decomposition quantised need --split-mode bottom-up"
-        )
     if arguments.quantised_tolerance < 0.0:
         parser.error("--quantised-tolerance must not be negative")
     if arguments.checkpoint_interval < 0.0 or arguments.plot_interval < 0.0:
@@ -541,7 +516,6 @@ def create_load_balancing(arguments):
         decomposition = Decomposition.quantised_splitting(
             peano_tree=tree,
             number_of_subtrees=arguments.trees,
-            dimension=3,
             maximum_imbalance=arguments.quantised_tolerance,
         )
     elif arguments.decomposition == "level-wise-bottom-up":
@@ -556,14 +530,13 @@ def create_load_balancing(arguments):
         tree,
         decomposition=decomposition,
         periodic_BC=[False, False, False],
-        bottom_up_propagation=arguments.bottom_up_propagation,
         multiscale_tree_topology=arguments.multiscale_tree_topology,
     )
     destination_ranks = Hardcoded.assign_trees_to_ranks_round_Robin(
         number_of_subtrees=tree.number_of_subtrees, max_ranks=1
     )
     configuration, _ = Hardcoded.create_constructor_initialisation_string(
-        tree, destination_ranks, modes=SplitModes[arguments.split_mode]
+        tree, destination_ranks
     )
     return "toolbox::loadbalancing::strategies::Hardcoded", configuration
 

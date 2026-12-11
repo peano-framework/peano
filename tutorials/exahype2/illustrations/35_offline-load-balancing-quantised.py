@@ -52,7 +52,7 @@ def owner_of_cells(quantised):
     tree = RegularGridGenerator.RegularGridGenerator(max_level=3, dimensions=2, domain_offset=[0.0, 0.0], domain_size=[1.0, 1.0])
     if quantised:
         decomposition = Decomposition.quantised_splitting(
-            peano_tree=tree, number_of_subtrees=NumberOfSubtrees, dimension=2
+            peano_tree=tree, number_of_subtrees=NumberOfSubtrees
         )
     else:
         decomposition = Decomposition.equidistant_splitting(
