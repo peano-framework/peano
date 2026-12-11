@@ -65,7 +65,7 @@ def test_chains_are_balanced_until_the_extremes_do_not_move_anymore():
 
 
 def test_split_tree_keeps_cuts_on_resolution_transitions():
-    # Coarse cells of level 0, the first three of which along the x-axis are refined
+    # Coarse cells of level 0, the first three of which along the curve are refined
     tree = RegularGridGenerator.RegularGridGenerator(
         name="pytest-transition",
         max_level=2,
@@ -73,9 +73,10 @@ def test_split_tree_keeps_cuts_on_resolution_transitions():
         domain_offset=[0.0, 0.0],
         domain_size=[1.0, 1.0],
     )
-    for a in range(3, 9):
+    for a in range(9):
         for b in range(9):
-            tree._tree_arrays[1][a][b] = (0, 0)
+            if LeavesAlongSFC.Cartesian_to_Peano_2d((a // 3, b // 3), 3) >= 3:
+                tree._tree_arrays[1][a][b] = (0, 0)
     tree.update_split_pattern()
     weights, colours = TreeArrays.read_arrays(tree)
     sequence, _, _ = LeavesAlongSFC.leaves_along_curve(tree, weights, colours)
@@ -92,6 +93,15 @@ def test_split_tree_keeps_cuts_on_resolution_transitions():
         align_with_coarse_cells=True,
     )
     assert result == sizes
+
+
+def test_a_few_coarse_cells_within_a_refined_region_are_no_transition():
+    fine, coarse = (3, ()), (2, ())
+    # Coarse region, then a refined one with a gap of two coarse cells at 30
+    sequence = [coarse] * 10 + [fine] * 18 + [coarse] * 2 + [fine] * 20
+    assert LeavesAlongSFC.ends_on_transitions(sequence, [10, 30]) == [10]
+    # The cut at the edge of the refined region stays fixed if the other one moves
+    assert LeavesAlongSFC.ends_on_transitions(sequence, [10, 28]) == [10]
 
 
 def test_multiscale_quantised_splitting_smooths_by_default():

@@ -445,6 +445,9 @@ def multiscale_quantised_splitting(
       transition such that the chunks next to the cut remain within (1 plus/minus
       maximum_imbalance) times the optimal size. Among these transitions, take the one which
       borders the longest stretch of a single resolution. These cuts are fixed.
+    - A cut remains fixed only if most leaves of the two chunks next to it differ in their
+      level, see LeavesAlongSFC.ends_on_transitions(). A cut at a few coarse cells within a
+      refined region hence is not fixed.
     - Each section between two fixed cuts keeps its number of trees and is split with
       quantised_chunk_sizes(), where the admissible window still refers to the optimum of the
       whole mesh.
@@ -512,6 +515,8 @@ def multiscale_quantised_splitting(
         optimum * (1.0 + maximum_imbalance),
         elsewhere,
     )
+    on_transitions = set(LeavesAlongSFC.ends_on_transitions(sequence, cuts[1:-1]))
+    fixed = [i for i in fixed if cuts[i] in on_transitions]
 
     chunks = []
     sections = [0] + fixed + [number_of_subtrees]

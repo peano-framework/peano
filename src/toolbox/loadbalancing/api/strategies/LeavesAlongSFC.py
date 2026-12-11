@@ -21,6 +21,8 @@ continues with the next coarser one (see distribute_leaves_along_sfc()).
 
 """
 
+from collections import Counter
+
 import numpy as np
 
 from ..Tree import Tree
@@ -181,20 +183,44 @@ def _level_wise_chunk_ends(sequence, chunks) -> list[int]:
     return ends
 
 
-def _ends_on_transitions(sequence, ends) -> list[int]:
+def _predominant_level(leaves):
     """!
-    Chunk ends which separate two leaves of different levels
+    Level which most of the leaves have, or None without leaves
+
+    The finer level wins a tie.
+
+    @param leaves: [(int, tuple)]
+      Leaves as (level, index).
+    """
+    counts = Counter(level for level, _ in leaves)
+    return max(counts, key=lambda level: (counts[level], level), default=None)
+
+
+def ends_on_transitions(sequence, ends) -> list[int]:
+    """!
+    Chunk ends which sit on a resolution transition
+
+    The leaves left and right of such an end have different levels, and so have most leaves
+    of the two chunks which meet there. The first condition alone is not enough: the curve
+    leaves a refined region for a few coarse cells and comes back, which is no boundary
+    between two resolutions.
+
+    ## Arguments:
 
     @param sequence: [(int, tuple)]
       Leaves as (level, index) in the order in which they are handed out.
 
     @param ends: [int]
-      End of each chunk of the trees 1, 2, ...
+      End of each chunk but the last one.
     """
+    cuts = [0] + list(ends) + [len(sequence)]
     return [
-        end
-        for end in ends
-        if 0 < end < len(sequence) and sequence[end - 1][0] != sequence[end][0]
+        cut
+        for left, cut, right in zip(cuts, cuts[1:], cuts[2:])
+        if 0 < cut < len(sequence)
+        and sequence[cut - 1][0] != sequence[cut][0]
+        and _predominant_level(sequence[left:cut])
+        != _predominant_level(sequence[cut:right])
     ]
 
 
@@ -289,8 +315,8 @@ def distribute_leaves_along_sfc(
       the curve level by level, from the finest to the coarsest level, and no tree but tree 0
       gets leaves of two levels. If it is a Decomposition.ChunkSizes with balance_neighbours,
       NeighbourBalancing moves the chunk ends afterwards, i.e. the trees do not get exactly
-      the prescribed sizes. Ends which separate two leaves of different levels, and the ends
-      listed in its fixed_ends, do not move in this or in the alignment with coarse cells.
+      the prescribed sizes. Ends on a resolution transition (see ends_on_transitions()), and
+      the ends listed in its fixed_ends, do not move in this or in the alignment with coarse cells.
 
     @param periodic_BC: [bool] or None
       One flag per axis. The leaves along periodic boundaries stay on tree 0.
@@ -328,7 +354,7 @@ def distribute_leaves_along_sfc(
         ends = _atomic_chunk_ends(atom_of_leaf, decomposition[1:])
 
     # Neither of the two passes below moves a cut which sits on a resolution transition
-    fixed_ends = fixed_ends + _ends_on_transitions(sequence, ends)
+    fixed_ends = fixed_ends + ends_on_transitions(sequence, ends)
 
     if getattr(decomposition, "balance_neighbours", False):
         ends = _balance_chunk_ends(

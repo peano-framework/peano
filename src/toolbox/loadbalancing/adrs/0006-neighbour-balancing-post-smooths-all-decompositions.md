@@ -1,7 +1,7 @@
 # ADR 0006: Neighbour balancing post-smooths all decompositions
 
 Status: proposed (implemented 2026-12-11)
-Date: 2026-12-11, revised the same day: cuts on resolution transitions are fixed
+Date: 2026-12-11, revised the same day: cuts on resolution transitions are fixed, and a gap of a few cells is no transition
 
 ## Context
 
@@ -23,9 +23,17 @@ A separate pass, `NeighbourBalancing.balance_neighbouring_chunks()`, moves the c
 
 ### Cuts on resolution transitions never move
 
-A cut which separates two leaves of different levels is fixed, in this pass and in the alignment below.
+A cut is fixed, in this pass and in the alignment below, if the leaves left and right of it have different
+levels and so have most leaves of the two trees next to it (`LeavesAlongSFC.ends_on_transitions()`).
 `distribute_leaves_along_sfc()` identifies these cuts before it runs the passes, i.e. only cuts which are on
 a transition from the start count. A cut which a move puts onto a transition can move again.
+`multiscale_quantised_splitting()` applies the same rule to the cuts which it has moved onto a change of level.
+
+Failed first rule: every change of level is a transition. The curve leaves a refined region for a few coarse
+cells and comes back. In the single black hole (one level of AMR, eight trees, multiscale quantised
+splitting, tolerance 0.5), a gap of two coarse cells fixed the cut between two refined trees, and the largest
+tree (4349 cells, 1.297 times the optimum) was a chain of its own which could not change. With the majority
+rule, it has 4214 cells (1.256). Cuts still move by whole blocks, which limits the balance further.
 
 The fixed cuts split the chunks into chains, and cells only move within a chain. We balance the chains which
 host a largest or a smallest tree, and repeat until no cut moves anymore. The other chains stay as they are,

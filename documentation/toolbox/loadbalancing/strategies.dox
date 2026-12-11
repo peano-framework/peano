@@ -163,7 +163,9 @@ each to a block boundary, i.e. the trees in between pass cells through. A move i
 smallest one, become lexicographically smaller and the smallest tree does not shrink. Each accepted move
 makes this sequence strictly smaller, i.e. the algorithm terminates.
 
-A cut which sits on a resolution transition, i.e. between two leaves of different levels, never moves. These
+A cut which sits on a resolution transition never moves: the leaves left and right of it have different
+levels, and so have most leaves of the two trees which meet there. A few coarse cells within a refined region
+hence are no transition. These
 cuts split the trees into chains along the curve. The balancing only works within the chains which host a
 largest or a smallest tree, and repeats until no cut moves anymore. If no cut sits on a transition, all trees
 form one chain.
