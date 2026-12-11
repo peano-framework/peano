@@ -270,7 +270,11 @@ def _cell_of(cell, level: int, level_wise: bool):
 
 
 def align_with_coarse_cells(
-    ends, cells, level_wise: bool = False, cells_of_last_chunk_elsewhere: int = 0
+    ends,
+    cells,
+    level_wise: bool = False,
+    cells_of_last_chunk_elsewhere: int = 0,
+    fixed_ends=(),
 ):
     """!
 
@@ -306,6 +310,9 @@ def align_with_coarse_cells(
 
     @param cells_of_last_chunk_elsewhere: int
       Cells of the last chunk which are not part of the curve.
+
+    @param fixed_ends: [int]
+      Ends which must not move.
 
     ## Returns:
 
@@ -345,7 +352,7 @@ def align_with_coarse_cells(
             moved = False
             for i, cut in enumerate(ends):
                 above = bisect.bisect_left(edges, cut)
-                if edges[above] == cut or keys[cut] is None:
+                if cut in fixed_ends or edges[above] == cut or keys[cut] is None:
                     continue
                 for target in sorted(
                     (edges[above - 1], edges[above]), key=lambda edge: abs(edge - cut)

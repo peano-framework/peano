@@ -206,9 +206,7 @@ def test_multiscale_split_plan_hands_over_cells_of_a_coarse_level():
 def test_split_plan_counts_cells_of_the_finest_root_level():
     tree = regular_tree(2, 3)
     # 90 = one cell of level 0 (81 leaves) and one cell of level 1 (9 leaves)
-    SplitTrees.split_tree(
-        tree, decomposition=[549, 90, 90]
-    )
+    SplitTrees.split_tree(tree, decomposition=[549, 90, 90])
     plan = SplitPlan.extract_split_plan(tree)
     first = plan[0]
     assert first.level == 1
@@ -303,9 +301,7 @@ def test_chain_never_contains_tree_zero():
     # Tree 0 holds the tail: the last cell of level 0 holds tree 0 and cannot be a chain
     sizes = [36, 45] * 8 + [36]
     tree = regular_tree(2, 3)
-    SplitTrees.split_tree(
-        tree, decomposition=[729 - sum(sizes)] + sizes
-    )
+    SplitTrees.split_tree(tree, decomposition=[729 - sum(sizes)] + sizes)
     chains = MultiscaleTreeTopology.multiscale_tree_topology(tree)
     assert len(chains) == 8
     for chain in chains:
@@ -358,3 +354,54 @@ def test_chain_hardcoded_string_names_the_heads_as_parents():
     parents = [split.parent for split in plan]
     assert "{" + ", ".join(str(p) for p in parents) + "}" in configuration
     assert any(parent != 0 for parent in parents)
+
+
+# Multiscale quantised splitting
+
+
+def test_cuts_move_onto_a_transition_within_the_window():
+    cuts, fixed = Decomposition._cuts_onto_transitions(
+        [0, 100, 200, 300], [90, 160, 205], 80, 120, 0
+    )
+    # Chunks 1 and 2 span a transition
+    assert cuts == [0, 90, 205, 300]
+    assert fixed == [1, 2]
+    # A narrow window rejects the first move
+    cuts, fixed = Decomposition._cuts_onto_transitions(
+        [0, 100, 200, 300], [90, 160, 205], 95, 105, 0
+    )
+    assert cuts == [0, 100, 205, 300]
+    assert fixed == [2]
+
+
+def test_cuts_prefer_the_boundary_of_a_long_stretch_over_a_closer_gap():
+    # 98 to 100 is a small gap, while 85 ends a long stretch
+    cuts, fixed = Decomposition._cuts_onto_transitions(
+        [0, 100, 200], [85, 98, 100, 130], 80, 120, 0
+    )
+    assert cuts == [0, 85, 200]
+    assert fixed == [1]
+
+
+def test_multiscale_quantised_splitting_on_an_adaptive_mesh():
+    tree = regular_tree(2, 4)
+    # Refine the first 300 cells of level 2 along the curve only
+    to_peano = LeavesAlongSFC.Cartesian_to_Peano_2d
+    for x in range(81):
+        for y in range(81):
+            if to_peano((x // 3, y // 3), 27) >= 300:
+                tree._tree_arrays[3][x][y] = (0, 0)
+    tree.update_split_pattern()
+    leaves = 300 * 9 + 429
+    assert tree.number_of_leaves == leaves
+
+    # The transition at 2700 is next to the last of the equidistant cuts (3 x 782 = 2346)
+    chunks = Decomposition.multiscale_quantised_splitting(
+        tree, number_of_subtrees=4, maximum_imbalance=0.5
+    )
+    assert chunks.fixed_ends == [2700]
+    assert sum(chunks) == leaves
+    assert max(chunks) <= leaves / 4 * 1.5
+    SplitTrees.split_tree(tree, decomposition=chunks, multiscale_tree_topology=True)
+    # Tree 0 owns the tail of the curve, i.e. the coarse region behind the fixed cut
+    assert leaves_per_tree(tree)[0] == 429

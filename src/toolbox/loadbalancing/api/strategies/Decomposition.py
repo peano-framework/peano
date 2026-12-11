@@ -16,11 +16,15 @@ class ChunkSizes(list):
     afterwards, see NeighbourBalancing. The sizes in the list are the ones before this
     post-smoothing. A plain list is distributed as it is.
 
+    fixed_ends lists the positions along the space-filling curve of those cuts which neither
+    the post-smoothing nor the alignment with coarse cells may move.
+
     """
 
-    def __init__(self, sizes, balance_neighbours: bool = False):
+    def __init__(self, sizes, balance_neighbours: bool = False, fixed_ends=()):
         super().__init__(sizes)
         self.balance_neighbours = balance_neighbours
+        self.fixed_ends = list(fixed_ends)
 
 
 def equidistant_splitting(
@@ -171,6 +175,7 @@ def quantised_chunk_sizes(
     number_of_subtrees: int,
     dimension: int,
     maximum_imbalance: float = 0.1,
+    optimum: float | None = None,
 ) -> list[int]:
     """!
 
@@ -210,9 +215,14 @@ def quantised_chunk_sizes(
     @param maximum_imbalance: float
       Largest relative deviation of a chunk from the optimum which we accept for
       the quantised chunks. 0.1 means ten percent.
+
+    @param optimum: float or None
+      Number of leaves per tree which the window refers to. None means number_of_leaves /
+      number_of_subtrees. Set it if the leaves are only a section of a mesh.
     """
     assert maximum_imbalance >= 0.0, "maximum_imbalance has to be non-negative"
-    optimum = number_of_leaves / number_of_subtrees
+    if optimum is None:
+        optimum = number_of_leaves / number_of_subtrees
     lower = optimum * (1.0 - maximum_imbalance)
     upper = optimum * (1.0 + maximum_imbalance)
 
@@ -332,3 +342,197 @@ def quantised_splitting(
         print(f"Decomposition plan: {decomposition}")
 
     return ChunkSizes(decomposition, balance_neighbours)
+
+
+def _cuts_onto_transitions(
+    cuts: list[int], transitions: list[int], lower: float, upper: float, elsewhere: int
+) -> tuple[list[int], list[int]]:
+    """!
+    Move the cuts of all chunks which span a resolution transition onto a transition
+
+    We run through the chunks along the curve and try to move the left and the right cut of
+    each chunk which has a transition inside. The candidates are the transitions for which
+    both chunks next to the cut stay within [lower, upper]. Among them, we take the one which
+    borders the longest stretch of a single resolution, and the closest one if there are
+    several. The cut then is fixed, i.e. does not move again. Without a candidate, the cut
+    stays where it is and is not fixed.
+
+    The closest transition would not do: A refined region is full of small coarse gaps, and
+    a cut would end up at one of them instead of the boundary of the region.
+
+    ## Arguments:
+
+    @param cuts: [int]
+      Start of the first chunk, the cuts, and the end of the last chunk.
+
+    @param transitions: [int]
+      Sorted positions along the curve where the resolution changes.
+
+    @param lower: float
+      Smallest admissible chunk.
+
+    @param upper: float
+      Largest admissible chunk.
+
+    @param elsewhere: int
+      Leaves of the last chunk which are not part of the curve.
+
+    ## Returns:
+
+    The new cuts and the sorted numbers (indices into cuts) of the fixed ones.
+
+    """
+    ends_of_stretches = [0] + transitions + [cuts[-1]]
+    stretch = {
+        transition: max(transition - before, after - transition)
+        for before, transition, after in zip(
+            ends_of_stretches, transitions, ends_of_stretches[2:]
+        )
+    }
+    spanning = [
+        chunk
+        for chunk, (left, right) in enumerate(zip(cuts[:-1], cuts[1:]))
+        if any(left < transition < right for transition in transitions)
+    ]
+    cuts = list(cuts)
+    fixed = set()
+    for chunk in spanning:
+        for i in (chunk, chunk + 1):
+            if i == 0 or i == len(cuts) - 1 or i in fixed:
+                continue
+            tail = elsewhere if i + 1 == len(cuts) - 1 else 0
+            candidates = [
+                transition
+                for transition in transitions
+                if all(
+                    size >= 1 and lower <= size <= upper
+                    for size in (
+                        transition - cuts[i - 1],
+                        cuts[i + 1] - transition + tail,
+                    )
+                )
+            ]
+            if candidates:
+                cuts[i] = max(
+                    candidates,
+                    key=lambda transition: (
+                        stretch[transition],
+                        -abs(transition - cuts[i]),
+                    ),
+                )
+                fixed.add(i)
+    return cuts, sorted(fixed)
+
+
+def multiscale_quantised_splitting(
+    peano_tree: Tree,
+    number_of_subtrees: int,
+    maximum_imbalance: float = 0.2,
+    verbose=False,
+    balance_neighbours: bool = False,
+    periodic_BC: list[bool] | None = None,
+):
+    """!
+
+    Multiscale quantised splitting
+
+    A variant of quantised_splitting() for adaptive meshes. quantised_splitting() knows the
+    number of leaves only, so its trees can straddle a change of the resolution although a cut
+    onto it would be affordable. This variant:
+
+    - Start with the equidistant cuts along the space-filling curve.
+    - For each chunk which spans a resolution transition, move its left and right cut onto a
+      transition such that the chunks next to the cut remain within (1 plus/minus
+      maximum_imbalance) times the optimal size. Among these transitions, take the one which
+      borders the longest stretch of a single resolution. These cuts are fixed.
+    - Each section between two fixed cuts keeps its number of trees and is split with
+      quantised_chunk_sizes(), where the admissible window still refers to the optimum of the
+      whole mesh.
+
+    The chunks of a section start at its fixed cut. This is not necessarily a multiple of
+    their granularity, i.e. they have quantised sizes but need not be complete subtrees.
+
+    ## Arguments:
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree to decompose. All leaves belong to tree 0.
+
+    @param number_of_subtrees: int
+      Number of trees.
+
+    @param maximum_imbalance: float
+      Relative deviation from the optimum which we tolerate.
+
+    @param verbose: bool
+      Print the plan.
+
+    @param balance_neighbours: bool
+      Move the cuts which are not fixed afterwards, see NeighbourBalancing. This tends to
+      destroy the quantised sizes, so it is off by default.
+
+    @param periodic_BC: [bool] or None
+      One flag per axis. Has to match the argument of SplitTrees.split_tree().
+
+    @return ChunkSizes
+      Number of leaves per tree. Tree 0 gets the last chunk along the curve.
+    """
+    # LeavesAlongSFC imports this module
+    from . import LeavesAlongSFC
+
+    if number_of_subtrees <= 1:
+        return no_split_result(
+            f"No splitting requested (number_of_subtrees = {number_of_subtrees})."
+        )
+
+    total_leaves = int(peano_tree.number_of_leaves)
+
+    if total_leaves == 0:
+        print("No leaf nodes found in subtree 0 to split.")
+        return (False, [])
+
+    weights, colours = TreeArrays.read_arrays(peano_tree)
+    sequence, atoms, elsewhere = LeavesAlongSFC.leaves_along_curve(
+        peano_tree, weights, colours, periodic_BC
+    )
+    # Cuts have to be between two atoms
+    transitions = [
+        i
+        for i in range(1, len(sequence))
+        if sequence[i][0] != sequence[i - 1][0] and atoms[i] != atoms[i - 1]
+    ]
+
+    # Equidistant cuts. Tree j>0 gets the jth chunk, tree 0 the last one
+    equidistant = _equidistant_chunks(total_leaves, number_of_subtrees)
+    ends = LeavesAlongSFC._atomic_chunk_ends(atoms, equidistant[1:])
+    optimum = total_leaves / number_of_subtrees
+    cuts, fixed = _cuts_onto_transitions(
+        [0] + ends + [len(sequence)],
+        transitions,
+        optimum * (1.0 - maximum_imbalance),
+        optimum * (1.0 + maximum_imbalance),
+        elsewhere,
+    )
+
+    chunks = []
+    sections = [0] + fixed + [number_of_subtrees]
+    for first, last in zip(sections[:-1], sections[1:]):
+        leaves = cuts[last] - cuts[first]
+        if last == number_of_subtrees:
+            leaves += elsewhere
+        chunks += quantised_chunk_sizes(
+            leaves,
+            last - first,
+            peano_tree._dimension,
+            maximum_imbalance,
+            optimum,
+        )
+
+    decomposition = chunks[-1:] + chunks[:-1]
+    fixed_ends = [cuts[i] for i in fixed]
+
+    if verbose:
+        print(f"Found {len(transitions)} resolution transitions")
+        print(f"Fixed cuts: {fixed_ends}")
+        print(f"Decomposition plan: {decomposition}")
+
+    return ChunkSizes(decomposition, balance_neighbours, fixed_ends)

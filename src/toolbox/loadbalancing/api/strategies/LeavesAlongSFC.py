@@ -58,6 +58,75 @@ def atomic_level(peano_tree: Tree) -> int:
     return result
 
 
+def leaves_along_curve(
+    peano_tree: Tree,
+    weights,
+    colours,
+    periodic_BC: list[bool] | None = None,
+    atomic_cells: bool = True,
+):
+    """!
+    Leaves of tree 0 in their order along the space-filling curve
+
+    ## Arguments:
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree.
+
+    @param weights: [numpy array]
+      As returned by TreeArrays.read_arrays().
+
+    @param colours: [numpy array]
+      As returned by TreeArrays.read_arrays().
+
+    @param periodic_BC: [bool] or None
+      One flag per axis. The leaves along periodic boundaries are not part of the curve.
+
+    @param atomic_cells: bool
+      The atom of a leaf is its ancestor on the finest complete level. Otherwise, each leaf
+      is its own atom.
+
+    ## Returns:
+
+    The leaves as (level, index), the atom of each of these leaves, and the number of
+    leaves of tree 0 which are not part of the curve.
+
+    """
+    dimension = peano_tree._dimension
+    maximum_level = peano_tree._max_level
+    to_peano = Cartesian_to_Peano_2d if dimension == 2 else Cartesian_to_Peano_3d
+    leaf_masks = TreeArrays.leaf_masks(weights)
+    atoms_level = atomic_level(peano_tree) if atomic_cells else None
+
+    keys = []
+    leaves = []
+    for level, mask in enumerate(leaf_masks):
+        for index in np.argwhere(mask & (colours[level] == 0)):
+            index = tuple(int(i) for i in index)
+            size = 3 ** (level + 1)
+            key = to_peano(index, size) * 3 ** (dimension * (maximum_level - 1 - level))
+            keys.append(key)
+            leaves.append((level, index))
+
+    order = np.argsort(np.array(keys, dtype=object), kind="stable")
+    leaves_elsewhere = 0
+    sequence = []
+    atom_of_leaf = []
+    for position in order:
+        level, index = leaves[position]
+        if _along_periodic_boundary(level, index, periodic_BC):
+            leaves_elsewhere += 1
+            continue
+        sequence.append((level, index))
+        if atoms_level is None or level <= atoms_level:
+            atom_of_leaf.append((level, index))
+        else:
+            atom_of_leaf.append(
+                (atoms_level, tuple(i // 3 ** (level - atoms_level) for i in index))
+            )
+    return sequence, atom_of_leaf, leaves_elsewhere
+
+
 def _atomic_chunk_ends(atom_of_leaf, chunks) -> list[int]:
     """!
     End of each chunk, moved to the closest boundary between two atoms
@@ -131,7 +200,12 @@ def _block_of(cell, dimension: int):
 
 
 def _balance_chunk_ends(
-    ends, cells, dimension: int, level_wise: bool, cells_of_tree_0_elsewhere: int
+    ends,
+    cells,
+    dimension: int,
+    level_wise: bool,
+    cells_of_tree_0_elsewhere: int,
+    fixed_ends=(),
 ):
     """!
     Post-smooth the chunk ends, see NeighbourBalancing.balance_neighbouring_chunks()
@@ -151,6 +225,9 @@ def _balance_chunk_ends(
 
     @param cells_of_tree_0_elsewhere: int
       Cells of tree 0 which are not part of the curve.
+
+    @param fixed_ends: [int]
+      Ends which must not move.
     """
     keys = [(cell[0], _block_of(cell, dimension)) for cell in cells]
     boundaries = (
@@ -165,7 +242,7 @@ def _balance_chunk_ends(
         ends,
         boundaries,
         len(cells),
-        barriers=barriers,
+        barriers=barriers + list(fixed_ends),
         cells_of_last_chunk_elsewhere=cells_of_tree_0_elsewhere,
     )
 
@@ -195,7 +272,8 @@ def distribute_leaves_along_sfc(
       the curve level by level, from the finest to the coarsest level, and no tree but tree 0
       gets leaves of two levels. If it is a Decomposition.ChunkSizes with balance_neighbours,
       NeighbourBalancing moves the chunk ends afterwards, i.e. the trees do not get exactly
-      the prescribed sizes.
+      the prescribed sizes. The ends listed in its fixed_ends do not move in this or in the
+      alignment with coarse cells.
 
     @param periodic_BC: [bool] or None
       One flag per axis. The leaves along periodic boundaries stay on tree 0.
@@ -212,40 +290,16 @@ def distribute_leaves_along_sfc(
       Whether there were leaves, and the number of leaves per tree.
     """
     dimension = peano_tree._dimension
-    maximum_level = peano_tree._max_level
-    to_peano = Cartesian_to_Peano_2d if dimension == 2 else Cartesian_to_Peano_3d
     weights, colours = TreeArrays.read_arrays(peano_tree)
-    leaf_masks = TreeArrays.leaf_masks(weights)
-    atoms_level = atomic_level(peano_tree) if atomic_cells else None
-
-    keys = []
-    leaves = []
-    for level, mask in enumerate(leaf_masks):
-        for index in np.argwhere(mask & (colours[level] == 0)):
-            index = tuple(int(i) for i in index)
-            size = 3 ** (level + 1)
-            key = to_peano(index, size) * 3 ** (dimension * (maximum_level - 1 - level))
-            keys.append(key)
-            leaves.append((level, index))
-    if not leaves:
+    sequence, atom_of_leaf, leaves_elsewhere = leaves_along_curve(
+        peano_tree, weights, colours, periodic_BC, atomic_cells
+    )
+    if not sequence and not leaves_elsewhere:
         return (False, [0] * len(decomposition))
 
-    order = np.argsort(np.array(keys, dtype=object), kind="stable")
     moved_nodes = [0] * len(decomposition)
-    sequence = []
-    atom_of_leaf = []
-    for position in order:
-        level, index = leaves[position]
-        if _along_periodic_boundary(level, index, periodic_BC):
-            moved_nodes[0] += 1
-            continue
-        sequence.append((level, index))
-        if atoms_level is None or level <= atoms_level:
-            atom_of_leaf.append((level, index))
-        else:
-            atom_of_leaf.append(
-                (atoms_level, tuple(i // 3 ** (level - atoms_level) for i in index))
-            )
+    moved_nodes[0] = leaves_elsewhere
+    fixed_ends = getattr(decomposition, "fixed_ends", [])
 
     # Tree j > 0 gets [ends[j-1], ends[j]); tree 0 gets the rest
     level_wise = isinstance(decomposition, LevelWiseDecomposition)
@@ -263,6 +317,7 @@ def distribute_leaves_along_sfc(
             dimension,
             level_wise,
             moved_nodes[0],
+            fixed_ends,
         )
 
     if align_with_coarse_cells and isinstance(decomposition, ChunkSizes):
@@ -271,6 +326,7 @@ def distribute_leaves_along_sfc(
             sequence if level_wise else atom_of_leaf,
             level_wise,
             moved_nodes[0],
+            fixed_ends,
         )
 
     start = 0
