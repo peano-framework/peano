@@ -264,7 +264,7 @@ def quantised_chunk_sizes(
 def quantised_splitting(
     peano_tree: Tree,
     number_of_subtrees: int,
-    maximum_imbalance: float = 0.1,
+    maximum_imbalance: float = 0.2,
     verbose=False,
     balance_neighbours: bool = True,
 ):

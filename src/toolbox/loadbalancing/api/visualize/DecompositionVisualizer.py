@@ -15,7 +15,8 @@ to a tree (subdomain). plot_decomposition() draws this assignment:
   show the adaptive mesh (the cells are outlined) and the shape of the subdomains.
 - For 2d meshes, the mesh itself.
 - A bar chart with the number of leaf cells per tree, i.e. the load balance, together
-  with the optimal share.
+  with the optimal share. Its legend states the partition quality, i.e. the size of the
+  smallest tree over the size of the biggest one (1 is perfect, 0 means an empty tree).
 - The tree topology, i.e. which tree forks which.
 - The spacetree of the mesh with each cell in the colour of the tree it is assigned to. Spacetrees with more than
   MAXIMUM_NUMBER_OF_FULLY_DRAWN_LEVELS levels (the root counts as a level) are compacted: of a
@@ -204,6 +205,11 @@ def plot_decomposition(
         linewidth=1,
         label=f"optimum {optimum:.0f}",
     )
+    # An entry without a line, i.e. the legend shows the text only
+    quality = counts.min() / counts.max() if counts.max() > 0 else 0.0
+    bar_axes.plot([], [], " ", label=f"partition quality (min/max) = {quality:.3f}")
+    # Headroom, such that the legend does not cover the bars
+    bar_axes.set_ylim(0, 1.2 * max(counts.max(), 1.0))
     bar_axes.set_xlabel("tree")
     bar_axes.set_ylabel("leaf cells")
     bar_axes.set_title(
