@@ -22,10 +22,11 @@ def split_tree(
     multiscale_tree_topology: bool = False,
     verbose: bool = False,
 ) -> tuple[str, str]:
-    """
+    """!
     Split a tree using a staged load-balancing workflow.
 
-    Stages:
+    ## Stages:
+
     1. distribute_leaves_along_sfc(): Hand the leaves out to the subtrees depth-first
        along the Peano space-filling curve. This is the only traversal order.
     2. _optimize_hierarchy() (optional): Further reduce split complexity by
@@ -36,25 +37,40 @@ def split_tree(
     4. multiscale_tree_topology() (optional).
     5. renumber_in_issue_order(): Number the trees in the order of their splits.
 
-    Args:
-        peano_tree: Tree to split (modified in place).
-        decomposition: Number of leaves per subtree.
-        enable_optimize_hierarchy: If True, enable hierarchical
-            optimisation to minimise split operations through hierarchy lifting.
-        periodic_BC: One flag per axis. Peano never hands over cells along a
-            periodic boundary, so these cells stay on tree 0. If you pass the
-            periodic boundary conditions of your experiment, Stage 1 keeps
-            the leaves along periodic boundaries on tree 0, too, and counts
-            them towards tree 0's share. None means no periodic boundaries.
-        multiscale_tree_topology: If True, additionally fuse the partitions into a multiscale tree topology of trees which fork
-            one coarse cell and split again (MultiscaleTreeTopology.multiscale_tree_topology()).
-        require_all_children_for_hierarchy_optimization: Stage III guard for
-            parent promotion. If True (default), a parent is only considered if
-            all 3^d children exist. If False, Stage III may also promote mixed
-            parents with partial child sets.
-        verbose: If True, print the decomposition.
+    ## Arguments:
 
-    Notes:
+    @param peano_tree: Tree
+        Tree to split (modified in place).
+
+    @param decomposition: list[int]
+        Number of leaves per subtree.
+
+    @param enable_optimize_hierarchy: bool
+        If True, enable hierarchical optimisation to minimise split
+        operations through hierarchy lifting.
+
+    @param require_all_children_for_hierarchy_optimization: bool
+        Stage III guard for parent promotion. If True (default), a parent is
+        only considered if all 3^d children exist. If False, Stage III may
+        also promote mixed parents with partial child sets.
+
+    @param periodic_BC: list[bool] | None
+        One flag per axis. Peano never hands over cells along a periodic
+        boundary, so these cells stay on tree 0. If you pass the periodic
+        boundary conditions of your experiment, Stage 1 keeps the leaves
+        along periodic boundaries on tree 0, too, and counts them towards
+        tree 0's share. None means no periodic boundaries.
+
+    @param multiscale_tree_topology: bool
+        If True, additionally fuse the partitions into a multiscale tree
+        topology of trees which fork one coarse cell and split again
+        (MultiscaleTreeTopology.multiscale_tree_topology()).
+
+    @param verbose: bool
+        If True, print the decomposition.
+
+    ## Notes:
+
         - The tree is modified in place.
         - If number_of_subtrees <= 1, no transformation stage runs.
 
