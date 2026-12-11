@@ -261,15 +261,20 @@ def parse_arguments():
     )
     balancing.add_argument(
         "--decomposition",
-        choices=["equidistant", "quantised", "level-wise-bottom-up"],
+        choices=[
+            "equidistant",
+            "quantised",
+            "multiscale-quantised",
+            "level-wise-bottom-up",
+        ],
         default="equidistant",
-        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. quantised: chunk sizes are multiples of 3^(k*d) cells as coarse as --quantised-tolerance allows, i.e. trees hold (almost) complete subtrees and few virtual cells. level-wise-bottom-up: equidistant chunk sizes, but the finest level is handed out first, and a tree never continues on the next coarser level, i.e. it stays smaller if its level runs out of cells. The last tree takes the rest.",
+        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. quantised: chunk sizes are multiples of 3^(k*d) cells as coarse as --quantised-tolerance allows, i.e. trees hold (almost) complete subtrees and few virtual cells. multiscale-quantised: quantised for adaptive meshes, i.e. the cuts move onto resolution transitions (with --mesh-file; on the regular mesh it equals quantised). level-wise-bottom-up: equidistant chunk sizes, but the finest level is handed out first, and a tree never continues on the next coarser level, i.e. it stays smaller if its level runs out of cells. The last tree takes the rest.",
     )
     balancing.add_argument(
         "--quantised-tolerance",
         type=float,
         default=0.1,
-        help="Largest relative deviation of a quantised chunk from the optimum (--decomposition quantised).",
+        help="Largest relative deviation of a quantised chunk from the optimum (--decomposition quantised and multiscale-quantised).",
     )
     balancing.add_argument(
         "--no-balance-neighbours",
@@ -280,7 +285,7 @@ def parse_arguments():
     balancing.add_argument(
         "--multiscale-tree-topology",
         action="store_true",
-        help="Third pass of the quantised decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy.",
+        help="Third pass of the quantised decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy. Trees which share a mixed cell without tree 0 form a hierarchy, too: one of them forks the others.",
     )
     balancing.add_argument(
         "--trees",
@@ -524,6 +529,14 @@ def create_load_balancing(arguments):
             number_of_subtrees=arguments.trees,
             maximum_imbalance=arguments.quantised_tolerance,
             balance_neighbours=arguments.balance_neighbours,
+        )
+    elif arguments.decomposition == "multiscale-quantised":
+        decomposition = Decomposition.multiscale_quantised_splitting(
+            peano_tree=tree,
+            number_of_subtrees=arguments.trees,
+            maximum_imbalance=arguments.quantised_tolerance,
+            balance_neighbours=arguments.balance_neighbours,
+            periodic_BC=[False, False, False],
         )
     elif arguments.decomposition == "level-wise-bottom-up":
         decomposition = Decomposition.level_wise_bottom_up_splitting(

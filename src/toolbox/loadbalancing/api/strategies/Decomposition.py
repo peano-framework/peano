@@ -427,7 +427,7 @@ def _cuts_onto_transitions(
 def multiscale_quantised_splitting(
     peano_tree: Tree,
     number_of_subtrees: int,
-    maximum_imbalance: float = 0.2,
+    maximum_imbalance: float = 0.5,
     verbose=False,
     balance_neighbours: bool = True,
     periodic_BC: list[bool] | None = None,
