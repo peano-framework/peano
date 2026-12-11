@@ -429,7 +429,7 @@ def multiscale_quantised_splitting(
     number_of_subtrees: int,
     maximum_imbalance: float = 0.2,
     verbose=False,
-    balance_neighbours: bool = False,
+    balance_neighbours: bool = True,
     periodic_BC: list[bool] | None = None,
 ):
     """!
@@ -467,8 +467,8 @@ def multiscale_quantised_splitting(
       Print the plan.
 
     @param balance_neighbours: bool
-      Move the cuts which are not fixed afterwards, see NeighbourBalancing. This tends to
-      destroy the quantised sizes, so it is off by default.
+      Move the cuts which are not on a resolution transition afterwards, see
+      NeighbourBalancing. These cuts need not keep the quantised sizes.
 
     @param periodic_BC: [bool] or None
       One flag per axis. Has to match the argument of SplitTrees.split_tree().

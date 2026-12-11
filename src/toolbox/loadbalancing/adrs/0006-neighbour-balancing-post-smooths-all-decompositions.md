@@ -1,7 +1,7 @@
 # ADR 0006: Neighbour balancing post-smooths all decompositions
 
 Status: proposed (implemented 2026-12-11)
-Date: 2026-12-11
+Date: 2026-12-11, revised the same day: cuts on resolution transitions are fixed
 
 ## Context
 
@@ -21,7 +21,18 @@ A separate pass, `NeighbourBalancing.balance_neighbouring_chunks()`, moves the c
 - Blocks are one level (`BLOCK_LEVEL`) above the cells between which the decomposition cuts.
 - For the level-wise decomposition, no cut jumps over the boundary between two levels.
 
-All three splitting functions have the argument `balance_neighbours`, on by default. The pass runs in
+### Cuts on resolution transitions never move
+
+A cut which separates two leaves of different levels is fixed, in this pass and in the alignment below.
+`distribute_leaves_along_sfc()` identifies these cuts before it runs the passes, i.e. only cuts which are on
+a transition from the start count. A cut which a move puts onto a transition can move again.
+
+The fixed cuts split the chunks into chains, and cells only move within a chain. We balance the chains which
+host a largest or a smallest tree, and repeat until no cut moves anymore. The other chains stay as they are,
+even if their trees differ in size. Without a fixed cut, all chunks form one chain, i.e. the pass is the one
+described above.
+
+All four splitting functions have the argument `balance_neighbours`, on by default. The pass runs in
 `distribute_leaves_along_sfc()`, which knows the curve and the cells on periodic boundaries. Hand-written
 lists of sizes are not touched.
 
@@ -38,11 +49,11 @@ quantised), one coarse cell held 702 leaves of one tree and 27 of its neighbour 
 `NeighbourBalancing.align_with_coarse_cells()` runs after the size balancing if `split_tree()` is called
 with `multiscale_tree_topology=True`. From the coarsest to the finest level, it moves a cut within a cell
 to the closer edge of this cell for which no tree becomes bigger than the biggest one or smaller than the
-smallest one before the pass, and no tree becomes empty. As the size balancing, it applies to the sizes of
+smallest one before the pass, and no tree becomes empty. Cuts on resolution transitions do not move. As the size balancing, it applies to the sizes of
 the splitting functions only (`ChunkSizes`), not to hand-written lists, and with a level-wise
 decomposition no cut jumps over a level boundary. It does not depend on `balance_neighbours`.
 
-In the example, trees 2 and 3 get 3267 and 3308 cells, the largest (3520) and smallest (3183) tree stay,
+In the example, trees 2 and 3 get 3267 and 3308 cells, the largest (3585) and smallest (3183) tree stay,
 and tree 0 owns 8 instead of 9 cells of the coarsest level. The remaining four mixed cells cannot be
 resolved within these bounds. Not measured: runtimes.
 
@@ -66,10 +77,11 @@ can move, it moves although the cell remains shared.
 |---|---|---|
 | equidistant | 1.006 | 1.006 |
 | level-wise | 1.786 | 1.159 |
-| quantised (tolerance 0.1) | 1.087 | 1.049 |
-| quantised (tolerance 0.2) | 1.087 | 1.049 |
+| quantised (tolerance 0.1) | 1.087 | 1.087 |
+| quantised (tolerance 0.2) | 1.087 | 1.069 |
 
-Shifting each cut by the same number of blocks instead yields 1.071 (tolerance 0.1) and 1.025 (0.2), as blocks
+Without the fixed cuts, both quantised cases reach 1.049: one of their cuts sits on a transition. This is the
+price for keeping such cuts. Without the fixed cuts, shifting each cut by the same number of blocks instead yields 1.071 (tolerance 0.1) and 1.025 (0.2), as blocks
 in the refined region hold more leaves than others. All other cases which we have compared (AMR 0 and 1, 8, 12
 and 27 trees) are identical.
 

@@ -10,6 +10,8 @@ know the decomposition which has set the cuts nor the mesh, i.e. they work for a
 them. LeavesAlongSFC.distribute_leaves_along_sfc() calls them. See the ADR
 toolbox/loadbalancing/adrs/0006.
 
+Cuts which sit on a resolution transition never move, see the caller.
+
 There are two passes. balance_neighbouring_chunks() balances the sizes.
 align_with_coarse_cells() follows with the multiscale tree topology only: It moves cuts
 to the edges of coarse cells without making the largest or smallest chunk worse.
@@ -164,6 +166,69 @@ def _find_move(cuts, sizes, boundaries, barriers, cells_of_last_chunk_elsewhere)
     return None
 
 
+def _balance_chain(
+    cuts,
+    first: int,
+    last: int,
+    boundaries,
+    barriers,
+    cells_of_last_chunk_elsewhere: int,
+    history: list | None,
+) -> bool:
+    """!
+    Move cells between the chunks first to last-1 until no move helps anymore
+
+    The cuts first and last delimit the chain and do not move.
+
+    ## Arguments:
+
+    @param cuts: [int]
+      Start of the first chunk, the cuts, and the end of the last chunk. We update the
+      cuts of the chain.
+
+    @param first: int
+      Number of the first chunk of the chain.
+
+    @param last: int
+      Number of the chunk behind the chain.
+
+    @param boundaries: [int]
+      Sorted positions to which a cut may move.
+
+    @param barriers: set
+      Positions which no cut jumps over.
+
+    @param cells_of_last_chunk_elsewhere: int
+      Cells of the last chunk of the curve which are not part of the curve.
+
+    @param history: list or None
+      See balance_neighbouring_chunks().
+
+    ## Returns:
+
+    Whether a cut has moved.
+    """
+    chain = cuts[first : last + 1]
+    within = boundaries[
+        bisect.bisect_left(boundaries, chain[0]) : bisect.bisect_right(
+            boundaries, chain[-1]
+        )
+    ]
+    elsewhere = cells_of_last_chunk_elsewhere if last == len(cuts) - 1 else 0
+    changed = False
+    for _ in range(len(within) * (len(chain) - 1)):
+        sizes = _chunk_sizes(chain, elsewhere)
+        move = _find_move(chain, sizes, within, barriers, elsewhere)
+        if move is None:
+            break
+        donor, receiver, chain = move
+        cuts[first : last + 1] = chain
+        changed = True
+        if history is not None:
+            history.append((first + donor, first + receiver, cuts[1:-1]))
+    return changed
+
+
 def balance_neighbouring_chunks(
     ends,
     boundaries,
@@ -175,6 +240,14 @@ def balance_neighbouring_chunks(
     """!
 
     Move cells between the chunks of a space-filling curve until no move helps anymore
+
+    ## Chains
+
+    A cut which sits on a barrier never moves. These cuts split the sequence of chunks into
+    chains, and cells only move within a chain. We balance the chains which host a largest or
+    a smallest chunk. This can turn another chunk into the largest or smallest one, so we
+    repeat until no cut moves anymore. The other chains stay as they are. Without a cut on a
+    barrier, all chunks form one chain.
 
     ## What a move does
 
@@ -203,8 +276,8 @@ def balance_neighbouring_chunks(
 
     Each accepted move makes the sorted sequence of chunk sizes strictly smaller. There
     are only finitely many ways to place the cuts. So no placement is visited twice, and
-    the loop terminates. On top of this argument, the number of moves is bounded by the
-    number of boundaries times the number of chunks.
+    the loop terminates. On top of this argument, the number of moves per chain and round is
+    bounded by the number of boundaries times the number of chunks.
 
     ## Arguments:
 
@@ -236,16 +309,24 @@ def balance_neighbouring_chunks(
     """
     cuts = [0] + list(ends) + [number_of_cells]
     barriers = set(barriers)
-    for _ in range(len(boundaries) * (len(cuts) - 1)):
+    fixed = [i for i in range(1, len(cuts) - 1) if cuts[i] in barriers]
+    separators = [0] + fixed + [len(cuts) - 1]
+    changed = True
+    while changed:
+        changed = False
         sizes = _chunk_sizes(cuts, cells_of_last_chunk_elsewhere)
-        move = _find_move(
-            cuts, sizes, boundaries, barriers, cells_of_last_chunk_elsewhere
-        )
-        if move is None:
-            break
-        donor, receiver, cuts = move
-        if history is not None:
-            history.append((donor, receiver, cuts[1:-1]))
+        extremes = (min(sizes), max(sizes))
+        for first, last in zip(separators[:-1], separators[1:]):
+            if any(size in extremes for size in sizes[first:last]):
+                changed |= _balance_chain(
+                    cuts,
+                    first,
+                    last,
+                    boundaries,
+                    barriers,
+                    cells_of_last_chunk_elsewhere,
+                    history,
+                )
     return cuts[1:-1]
 
 

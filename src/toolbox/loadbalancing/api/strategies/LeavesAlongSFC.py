@@ -181,6 +181,23 @@ def _level_wise_chunk_ends(sequence, chunks) -> list[int]:
     return ends
 
 
+def _ends_on_transitions(sequence, ends) -> list[int]:
+    """!
+    Chunk ends which separate two leaves of different levels
+
+    @param sequence: [(int, tuple)]
+      Leaves as (level, index) in the order in which they are handed out.
+
+    @param ends: [int]
+      End of each chunk of the trees 1, 2, ...
+    """
+    return [
+        end
+        for end in ends
+        if 0 < end < len(sequence) and sequence[end - 1][0] != sequence[end][0]
+    ]
+
+
 def _block_of(cell, dimension: int):
     """!
     Cell NeighbourBalancing.BLOCK_LEVEL levels above a cell, as (level, index)
@@ -272,8 +289,8 @@ def distribute_leaves_along_sfc(
       the curve level by level, from the finest to the coarsest level, and no tree but tree 0
       gets leaves of two levels. If it is a Decomposition.ChunkSizes with balance_neighbours,
       NeighbourBalancing moves the chunk ends afterwards, i.e. the trees do not get exactly
-      the prescribed sizes. The ends listed in its fixed_ends do not move in this or in the
-      alignment with coarse cells.
+      the prescribed sizes. Ends which separate two leaves of different levels, and the ends
+      listed in its fixed_ends, do not move in this or in the alignment with coarse cells.
 
     @param periodic_BC: [bool] or None
       One flag per axis. The leaves along periodic boundaries stay on tree 0.
@@ -309,6 +326,9 @@ def distribute_leaves_along_sfc(
         ends = _level_wise_chunk_ends(sequence, decomposition[1:])
     else:
         ends = _atomic_chunk_ends(atom_of_leaf, decomposition[1:])
+
+    # Neither of the two passes below moves a cut which sits on a resolution transition
+    fixed_ends = fixed_ends + _ends_on_transitions(sequence, ends)
 
     if getattr(decomposition, "balance_neighbours", False):
         ends = _balance_chunk_ends(

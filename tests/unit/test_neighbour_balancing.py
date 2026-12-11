@@ -14,8 +14,10 @@ import pytest
 
 import toolbox.loadbalancing.api.input.RegularGridGenerator as RegularGridGenerator
 import toolbox.loadbalancing.api.strategies.Decomposition as Decomposition
+import toolbox.loadbalancing.api.strategies.LeavesAlongSFC as LeavesAlongSFC
 import toolbox.loadbalancing.api.strategies.NeighbourBalancing as NeighbourBalancing
 import toolbox.loadbalancing.api.strategies.SplitTrees as SplitTrees
+import toolbox.loadbalancing.api.strategies.TreeArrays as TreeArrays
 
 balance = NeighbourBalancing.balance_neighbouring_chunks
 
@@ -48,6 +50,59 @@ def test_no_cut_jumps_over_a_barrier():
 def test_cells_elsewhere_count_for_the_last_chunk():
     ends = balance([50], range(101), 100, cells_of_last_chunk_elsewhere=20)
     assert sizes_of(ends, 100, 20) == [60, 60]
+
+
+def test_only_the_chains_with_the_largest_or_smallest_chunk_are_balanced():
+    # Chains of two chunks each: sizes (50, 10), (24, 16), (22, 5)
+    ends = balance([50, 60, 84, 100, 122], range(128), 127, barriers=[60, 100])
+    assert sizes_of(ends, 127) == [30, 30, 24, 16, 14, 13]
+
+
+def test_chains_are_balanced_until_the_extremes_do_not_move_anymore():
+    # (40, 10) hosts the maximum. Once balanced, (24, 6) hosts both extremes
+    ends = balance([40, 50, 74], range(81), 80, barriers=[50])
+    assert sizes_of(ends, 80) == [25, 25, 15, 15]
+
+
+def test_split_tree_keeps_cuts_on_resolution_transitions():
+    # Coarse cells of level 0, the first three of which along the x-axis are refined
+    tree = RegularGridGenerator.RegularGridGenerator(
+        name="pytest-transition",
+        max_level=2,
+        dimensions=2,
+        domain_offset=[0.0, 0.0],
+        domain_size=[1.0, 1.0],
+    )
+    for a in range(3, 9):
+        for b in range(9):
+            tree._tree_arrays[1][a][b] = (0, 0)
+    tree.update_split_pattern()
+    weights, colours = TreeArrays.read_arrays(tree)
+    sequence, _, _ = LeavesAlongSFC.leaves_along_curve(tree, weights, colours)
+    transition = next(
+        i for i in range(1, len(sequence)) if sequence[i][0] != sequence[i - 1][0]
+    )
+    # Tree 1 gets the leaves up to the transition, tree 0 the rest
+    sizes = [len(sequence) - transition, transition]
+    assert min(sizes) < max(sizes) // 2
+
+    _, result = LeavesAlongSFC.distribute_leaves_along_sfc(
+        tree,
+        Decomposition.ChunkSizes(sizes, balance_neighbours=True),
+        align_with_coarse_cells=True,
+    )
+    assert result == sizes
+
+
+def test_multiscale_quantised_splitting_smooths_by_default():
+    tree = RegularGridGenerator.RegularGridGenerator(
+        name="pytest-multiscale",
+        max_level=3,
+        dimensions=2,
+        domain_offset=[0.0, 0.0],
+        domain_size=[1.0, 1.0],
+    )
+    assert Decomposition.multiscale_quantised_splitting(tree, 4).balance_neighbours
 
 
 @pytest.mark.parametrize("seed", range(50))

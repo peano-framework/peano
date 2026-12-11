@@ -156,12 +156,33 @@ starting with the finest one, and along the curve within a level.
 @anchor offline_lb_neighbour_balancing
 ## Neighbour balancing
 
-All three decompositions have an argument `balance_neighbours`, which is on by default. If it is set,
+All splitting functions, including `multiscale_quantised_splitting()`, have an argument `balance_neighbours`, which is on by default. If it is set,
 `split_tree()` moves the cuts between the chunks after it has laid them out along the curve (ADR 0006).
 A move picks a donor and a receiver tree and shifts all cuts between them by about the same number of cells,
 each to a block boundary, i.e. the trees in between pass cells through. A move is accepted if the tree sizes, sorted from the largest to the
 smallest one, become lexicographically smaller and the smallest tree does not shrink. Each accepted move
 makes this sequence strictly smaller, i.e. the algorithm terminates.
+
+A cut which sits on a resolution transition, i.e. between two leaves of different levels, never moves. These
+cuts split the trees into chains along the curve. The balancing only works within the chains which host a
+largest or a smallest tree, and repeats until no cut moves anymore. If no cut sits on a transition, all trees
+form one chain.
+
+@dot
+digraph chains {
+  rankdir=LR;
+  node [shape=box];
+  edge [arrowhead=none];
+  subgraph cluster_a { label="chain A: hosts max or min, balanced"; t1 [label="tree 1"]; t2 [label="tree 2"]; }
+  subgraph cluster_b { label="chain B: left as it is"; t3 [label="tree 3"]; t4 [label="tree 4"]; }
+  subgraph cluster_c { label="chain C: hosts max or min, balanced"; t5 [label="tree 5"]; t0 [label="tree 0"]; }
+  t1 -> t2 [label="cut moves"];
+  t2 -> t3 [label="transition: fixed", style=bold];
+  t3 -> t4;
+  t4 -> t5 [label="transition: fixed", style=bold];
+  t5 -> t0 [label="cut moves"];
+}
+@enddot
 
 @image html offline-lb-neighbour-balancing-move.png
 
