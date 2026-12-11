@@ -528,7 +528,26 @@ def _draw_spacetree(ax, tree, colour_map, maximum_number_of_fully_drawn_levels):
             fontsize=8,
         )
     ax.set_xlim(-1, max(next_slot[0], 1))
-    ax.set_ylim(-depth - 0.7, 0.5)
+    ax.set_ylim(-depth - 1.4, 0.5)
+
+    # Arrow below the finest level: the horizontal axis follows the curve
+    arrow_height = -depth - 0.75
+    ax.annotate(
+        "",
+        xy=(0.98, arrow_height),
+        xytext=(0.02, arrow_height),
+        xycoords=ax.get_yaxis_transform(),
+        arrowprops=dict(arrowstyle="-|>", color="black"),
+    )
+    ax.text(
+        0.5,
+        arrow_height - 0.15,
+        "SFC ordering",
+        transform=ax.get_yaxis_transform(),
+        ha="center",
+        va="top",
+        fontsize=10,
+    )
     ax.set_title(
         "spacetree: colour = tree of the cell, children along the Peano curve"
         + ('; "..." = subtree of the same tree, not drawn' if compact else ""),
