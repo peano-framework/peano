@@ -313,9 +313,45 @@ def test_no_chain_if_a_tree_leaves_the_cell():
     # Chunks of 60 leaves cut through the cells of level 0 (81 leaves)
     tree = regular_tree(2, 3)
     SplitTrees.split_tree(tree, decomposition=[9] + [60] * 12)
-    assert MultiscaleTreeTopology.multiscale_tree_topology(tree) == []
+    assert (
+        MultiscaleTreeTopology.multiscale_tree_topology(tree, adopt_cells=False) == []
+    )
     plan = SplitPlan.extract_split_plan(tree)
     assert SplitPlan.topology_depth(plan) == 1
+
+
+def test_mixed_cells_without_tree_zero_get_a_parent_among_their_trees():
+    # Chunks of 45 leaves cut through the cells of level 0 (81 leaves), i.e. there is no chain. Mixed cells
+    # without tree 0 still have a tree which can fork the others.
+    sizes = [54] + [45] * 15
+    tree = regular_tree(2, 3)
+    SplitTrees.split_tree(tree, decomposition=sizes)
+    SplitPlan.renumber_in_issue_order(tree)
+    assert SplitPlan.topology_depth(SplitPlan.extract_split_plan(tree)) == 1
+
+    tree = regular_tree(2, 3)
+    SplitTrees.split_tree(tree, decomposition=sizes, multiscale_tree_topology=True)
+    plan = SplitPlan.extract_split_plan(tree)
+    assert SplitPlan.topology_depth(plan) == 2
+    # Trees with coarse roots below tree 0 are children of tree 0 even if finer roots lie in an adopted cell
+    assert sum(1 for split in plan if split.parent != 0) == 6
+    assert all(split.parent < split.target for split in plan)
+    assert SplitPlan.curve_order_violations(tree) == []
+    assert sorted(leaves_per_tree(tree)) == sorted(sizes)  # leaves do not move
+
+
+def test_cells_with_tree_zero_stay_with_tree_zero():
+    tree = regular_tree(2, 3)
+    SplitTrees.split_tree(tree, decomposition=[54] + [45] * 15)
+    weights, colours = TreeArrays.read_arrays(tree)
+    before = [colour.copy() for colour in colours]
+    assert MultiscaleTreeTopology.adopt_mixed_cells(tree) > 0
+    _, after = TreeArrays.read_arrays(tree)
+    leaf_mask = TreeArrays.leaf_masks(weights)
+    for level in range(len(weights)):
+        # Leaves never change their colour
+        assert (before[level][leaf_mask[level]] == after[level][leaf_mask[level]]).all()
+    assert sum((b != a).sum() for b, a in zip(before, after)) > 0
 
 
 def test_multiscale_tree_topologies_nest():

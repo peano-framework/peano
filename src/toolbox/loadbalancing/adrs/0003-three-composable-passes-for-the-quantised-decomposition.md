@@ -167,6 +167,26 @@ which the run realises (`max/opt`) are those of the plan (`inspect-decomposition
   sweep does not change (three repetitions at 12 trees: 2.04 to 2.12 against 1.96 to 2.09 seconds). Single
   repetitions of the step time jump between two levels on the laptop and say nothing.
 
+## Addendum 2026-12-11: mixed cells without tree 0 get a head
+
+Chains need trees which lie entirely within a cell. On an adaptive mesh, trees spill out of the coarse
+cells, and a cell with the leaves of two trees (e.g. 4 and 5 in the single black hole with AMR 1, eight trees)
+stays with tree 0, which then forks both. `MultiscaleTreeTopology.adopt_mixed_cells()`, run after the chains,
+goes from the finest to the coarsest level. In each cell which still has colour 0 and holds leaves of at least
+two trees but not of tree 0, the tree with most leaves in the cell (smaller number on a tie) becomes its head, and the
+other trees fork from it. A cell with leaves of tree 0 stays: tree 0 is the parent already. A tree which would
+become its own ancestor is not picked.
+
+- A tree with roots below several parents is reported with the parent of its coarsest roots
+  (`extract_split_plan()`; before 2026-12-11, of its finest roots, which made trees with coarse roots below tree 0
+  children of the heads of adopted cells). The roots elsewhere are not moved.
+- The head of an adopted coarse cell forks on that level, before its siblings which fork on finer levels. If its cells lie
+  later along the curve than theirs, `SplitPlan.curve_order_violations()` reports the plan: the offline plan is then right
+  in the number of cells, but not in their position. Single black hole AMR 1 (8 trees) is such a case. A first version
+  dropped adoptions which cause this, and with it the topology below; it was removed. Open.
+- Single black hole AMR 1, `test.py`, 8 trees: the topology changes from eight children of tree 0 to one
+  where a single tree (5) is a child of the head 1 and all others stay children of tree 0. The pass is on by default and off with `multiscale_tree_topology(adopt_cells=False)`.
+
 ## Open
 
 - The multiscale tree topology (always on top of the bottom-up propagation, see pass 3) on AMR needs a gate which looks at the mesh below the

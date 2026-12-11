@@ -110,7 +110,8 @@ def extract_split_plan(peano_tree: Tree) -> list[Split]:
     trees with a smaller number first on one level. A parent therefore always forks before its
     children, as the roots of the children lie below the roots of the parent. They only name the
     parent of the roots. A tree whose roots have different parents is
-    reported with the parent of the finest roots.
+    reported with the parent of its coarsest roots, i.e. the one which owns the first cells
+    of the tree.
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
       Tree with the colouring.
@@ -119,13 +120,29 @@ def extract_split_plan(peano_tree: Tree) -> list[Split]:
         return []
 
     weights, colours = TreeArrays.read_arrays(peano_tree)
+    return split_plan_of_colouring(peano_tree, weights, colours)
+
+
+def split_plan_of_colouring(peano_tree: Tree, weights, colours) -> list[Split]:
+    """!
+    The splits of colour arrays, see extract_split_plan()
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree (only its dimension and depth are used).
+
+    @param weights: [numpy array]
+      As returned by TreeArrays.read_arrays().
+
+    @param colours: [numpy array]
+      Colouring to evaluate, which may differ from the one stored in the tree.
+    """
     roots, first_positions = _root_cells(peano_tree, weights, colours)
     dimension = peano_tree._dimension
 
     result = []
     for target, per_level in roots.items():
         finest = max(per_level)
-        parents = per_level[finest][1]
+        parents = per_level[min(per_level)][1]
         number_of_cells = sum(
             count * 3 ** (dimension * (finest - level))
             for level, (count, _) in per_level.items()
