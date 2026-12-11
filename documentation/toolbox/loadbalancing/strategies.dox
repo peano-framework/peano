@@ -159,7 +159,7 @@ starting with the finest one, and along the curve within a level.
 All splitting functions, including `multiscale_quantised_splitting()`, have an argument `balance_neighbours`, which is on by default. If it is set,
 `split_tree()` moves the cuts between the chunks after it has laid them out along the curve (ADR 0006).
 A move picks a donor and a receiver tree and shifts all cuts between them by about the same number of cells,
-each to a block boundary, i.e. the trees in between pass cells through. A move is accepted if the tree sizes, sorted from the largest to the
+each to a boundary between two cells, i.e. the trees in between pass cells through. A move is accepted if the tree sizes, sorted from the largest to the
 smallest one, become lexicographically smaller and the smallest tree does not shrink. Each accepted move
 makes this sequence strictly smaller, i.e. the algorithm terminates.
 
@@ -188,9 +188,9 @@ digraph chains {
 
 @image html offline-lb-neighbour-balancing-move.png
 
-A block is NeighbourBalancing.BLOCK_LEVEL (one) levels above the cells between which the decomposition cuts.
-With smaller blocks, the quantised decomposition degenerates into the equidistant one. The level-wise
-decomposition keeps one level per tree (but for tree 0), yet its trees can grow beyond the equidistant size.
+The cells are the atoms of the decomposition, i.e. the quantised decomposition ends up close to the
+equidistant one. The level-wise decomposition keeps one level per tree (but for tree 0), yet its trees can grow
+beyond the equidistant size.
 
 @image html offline-lb-neighbour-balancing-effect.png
 

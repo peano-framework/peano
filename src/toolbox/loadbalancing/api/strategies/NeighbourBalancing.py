@@ -20,11 +20,6 @@ to the edges of coarse cells without making the largest or smallest chunk worse.
 
 import bisect
 
-## Cuts move by blocks which are this many levels above the cells which a decomposition
-#  cuts between. 0 would balance perfectly but destroy the large blocks of the quantised
-#  decomposition.
-BLOCK_LEVEL = 1
-
 
 def _chunk_sizes(cuts, cells_of_last_chunk_elsewhere):
     """!
@@ -252,7 +247,7 @@ def balance_neighbouring_chunks(
     ## What a move does
 
     A move picks a donor and a receiver chunk and shifts all cuts between them towards
-    the donor by about the same number of cells, each to a block boundary. The donor
+    the donor by about the same number of cells, each to a boundary between two cells. The donor
     shrinks, the receiver grows, and the chunks in between pass cells through, i.e. keep
     (about) their size. Neighbouring chunks are the shortest case.
 
@@ -286,7 +281,7 @@ def balance_neighbouring_chunks(
       starts at position 0, the last one ends at number_of_cells.
 
     @param boundaries: [int]
-      Sorted positions to which a cut may move, i.e. the boundaries between the blocks.
+      Sorted positions to which a cut may move, i.e. the boundaries between the cells.
       The initial cuts do not have to be among them.
 
     @param number_of_cells: int

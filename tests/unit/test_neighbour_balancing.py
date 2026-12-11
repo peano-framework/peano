@@ -37,7 +37,7 @@ def test_chain_move_passes_cells_through_the_chunk_in_between():
     assert any(abs(donor - receiver) == 2 for donor, receiver, _ in history)
 
 
-def test_cuts_move_by_whole_blocks_only():
+def test_cuts_move_to_the_given_boundaries_only():
     ends = balance([81], range(0, 109, 27), 108)
     assert ends == [54]
 

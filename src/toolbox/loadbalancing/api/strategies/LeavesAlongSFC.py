@@ -224,28 +224,9 @@ def ends_on_transitions(sequence, ends) -> list[int]:
     ]
 
 
-def _block_of(cell, dimension: int):
-    """!
-    Cell NeighbourBalancing.BLOCK_LEVEL levels above a cell, as (level, index)
-
-    @param cell: (int, tuple)
-      Level and index of the cell.
-
-    @param dimension: int
-      Spatial dimension.
-    """
-    level, index = cell
-    block_level = max(level - NeighbourBalancing.BLOCK_LEVEL, 0)
-    return (
-        block_level,
-        tuple(i // 3 ** (level - block_level) for i in index[:dimension]),
-    )
-
-
 def _balance_chunk_ends(
     ends,
     cells,
-    dimension: int,
     level_wise: bool,
     cells_of_tree_0_elsewhere: int,
     fixed_ends=(),
@@ -260,9 +241,6 @@ def _balance_chunk_ends(
       Per leaf along the curve, the cell between which the decomposition cuts, i.e. the
       atom or, for a level-wise decomposition, the leaf itself.
 
-    @param dimension: int
-      Spatial dimension.
-
     @param level_wise: bool
       The cuts must not cross the boundary between two levels.
 
@@ -272,9 +250,10 @@ def _balance_chunk_ends(
     @param fixed_ends: [int]
       Ends which must not move.
     """
-    keys = [(cell[0], _block_of(cell, dimension)) for cell in cells]
     boundaries = (
-        [0] + [i for i in range(1, len(keys)) if keys[i] != keys[i - 1]] + [len(keys)]
+        [0]
+        + [i for i in range(1, len(cells)) if cells[i] != cells[i - 1]]
+        + [len(cells)]
     )
     barriers = (
         [i for i in range(1, len(cells)) if cells[i][0] != cells[i - 1][0]]
@@ -332,7 +311,6 @@ def distribute_leaves_along_sfc(
     @return (bool, [int])
       Whether there were leaves, and the number of leaves per tree.
     """
-    dimension = peano_tree._dimension
     weights, colours = TreeArrays.read_arrays(peano_tree)
     sequence, atom_of_leaf, leaves_elsewhere = leaves_along_curve(
         peano_tree, weights, colours, periodic_BC, atomic_cells
@@ -360,7 +338,6 @@ def distribute_leaves_along_sfc(
         ends = _balance_chunk_ends(
             ends,
             sequence if level_wise else atom_of_leaf,
-            dimension,
             level_wise,
             moved_nodes[0],
             fixed_ends,
