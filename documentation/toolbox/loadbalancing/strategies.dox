@@ -197,12 +197,11 @@ than the biggest one or smaller than the smallest one, coarsest cells first. It 
 neighbouring trees less equal.
 
 With `OnWithPostSmoothing`, a last pass runs once the tree topology is known
-(NeighbourBalancing.balance_extreme_chunks_with_siblings()). It only moves leaves from
-a largest tree, or to a smallest one, and only between siblings, i.e. trees with the
-same parent. A move has to improve the sizes, every tree has to keep its parent, and
-the number of curve order violations must not grow. Tree 0 has no siblings. If it is
-the largest or smallest tree, it remains so, as it often is after the multiscale
-quantised decomposition.
+(NeighbourBalancing.balance_extreme_chunks_with_relatives()). It only moves leaves from
+a largest tree, or to a smallest one, and only between relatives in the tree topology,
+i.e. siblings or parent and child (tree 0 included). A move has to improve the sizes,
+the tree topology must not change, and the number of curve order violations must not
+grow. The cuts which the previous passes keep fixed can move in this pass.
 
 
 @anchor offline_lb_bottom_up

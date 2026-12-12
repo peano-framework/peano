@@ -10,12 +10,13 @@ know the decomposition which has set the cuts nor the mesh, i.e. they work for a
 them. LeavesAlongSFC.distribute_leaves_along_sfc() calls them. See the ADR
 toolbox/loadbalancing/adrs/0006.
 
-Cuts which sit on a resolution transition never move, see the caller.
+In the first two passes, cuts which the caller fixes, such as cuts on a resolution
+transition, never move. The third pass has no fixed cuts.
 
 There are three passes. balance_neighbouring_chunks() balances the sizes.
 align_with_coarse_cells() follows with the multiscale tree topology only: It moves cuts
 to the edges of coarse cells without making the largest or smallest chunk worse.
-balance_extreme_chunks_with_siblings() is an optional last step of the multiscale tree
+balance_extreme_chunks_with_relatives() is an optional last step of the multiscale tree
 topology: It only serves the largest and smallest chunks.
 
 """
@@ -346,24 +347,28 @@ def balance_neighbouring_chunks(
     return cuts[1:-1]
 
 
-def balance_extreme_chunks_with_siblings(
+def balance_extreme_chunks_with_relatives(
     ends,
     boundaries,
     number_of_cells: int,
-    family,
+    parent,
     accept,
-    barriers=(),
     cells_of_last_chunk_elsewhere: int = 0,
 ):
     """!
 
-    Let the largest and smallest chunks exchange cells with their siblings
+    Let the largest and smallest chunks exchange cells with their relatives
 
     Unlike balance_neighbouring_chunks(), a move has to start at a chunk of maximum size
-    or end at a chunk of minimum size, and donor and receiver have to be siblings. They
-    do not have to be neighbours along the curve: The chunks in between then pass cells
-    through (see _shift_chain()). Maximum and minimum refer to all chunks, i.e. if an
-    extreme chunk has no sibling which can help, the routine leaves it as it is.
+    or end at a chunk of minimum size, and donor and receiver have to be relatives in the
+    tree topology, i.e. siblings or parent and child. They do not have to be neighbours
+    along the curve: The chunks in between then pass cells through (see _shift_chain()).
+    Maximum and minimum refer to all chunks, i.e. if an extreme chunk has no relative
+    which can help, the routine leaves it as it is.
+
+    There are no fixed cuts: Cuts which earlier passes must not move, such as cuts on the
+    edge of a coarse cell or on a resolution transition, move here, too. accept() is
+    the only constraint apart from the sizes.
 
     A move is accepted under the conditions of balance_neighbouring_chunks() if accept()
     agrees, too. Each accepted move makes the sorted sequence of sizes strictly smaller,
@@ -380,15 +385,12 @@ def balance_extreme_chunks_with_siblings(
     @param number_of_cells: int
       Number of cells along the curve.
 
-    @param family: list
-      One entry per chunk. Chunks with equal entries are siblings. A chunk with None
-      has no siblings.
+    @param parent: [int or None]
+      Per chunk, the number of the chunk of its parent. None for the root and for chunks
+      without a parent.
 
     @param accept: callable
       Takes the new ends and returns whether they are admissible.
-
-    @param barriers: [int]
-      Positions which no cut jumps over. A cut sitting on a barrier does not move.
 
     @param cells_of_last_chunk_elsewhere: int
       Cells of the last chunk which are not part of the curve.
@@ -399,23 +401,23 @@ def balance_extreme_chunks_with_siblings(
 
     """
     cuts = [0] + list(ends) + [number_of_cells]
-    barriers = set(barriers)
     while True:
         sizes = _chunk_sizes(cuts, cells_of_last_chunk_elsewhere)
         largest, smallest = max(sizes), min(sizes)
 
         def pair_is_eligible(donor, receiver):
-            return (
-                family[donor] is not None
-                and family[donor] == family[receiver]
-                and (sizes[donor] == largest or sizes[receiver] == smallest)
+            related = (
+                parent[donor] == receiver
+                or parent[receiver] == donor
+                or (parent[donor] is not None and parent[donor] == parent[receiver])
             )
+            return related and (sizes[donor] == largest or sizes[receiver] == smallest)
 
         move = _find_move(
             cuts,
             sizes,
             boundaries,
-            barriers,
+            set(),
             cells_of_last_chunk_elsewhere,
             pair_is_eligible,
             accept,

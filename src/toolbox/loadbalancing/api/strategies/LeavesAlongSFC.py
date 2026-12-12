@@ -311,9 +311,10 @@ def distribute_leaves_along_sfc(
 
     @param post_smoothing: callable or None
       Last step which may move the chunk ends, for any decomposition. It takes the
-      keyword arguments of NeighbourBalancing.balance_extreme_chunks_with_siblings()
-      apart from family and accept, plus colour_chunks, which takes ends and colours
-      the tree accordingly. It returns the new ends.
+      keyword arguments of NeighbourBalancing.balance_extreme_chunks_with_relatives()
+      apart from parent and accept, plus colour_chunks, which takes ends and colours
+      the tree accordingly. It returns the new ends. The fixed cuts do not apply to
+      this step.
 
     @return (bool, [int])
       Whether there were leaves, and the number of leaves per tree.
@@ -352,7 +353,6 @@ def distribute_leaves_along_sfc(
             ends=ends,
             boundaries=_boundaries_between(atom_of_leaf),
             number_of_cells=len(sequence),
-            barriers=fixed_ends,
             cells_of_last_chunk_elsewhere=moved_nodes[0],
             colour_chunks=lambda candidate: _colour_chunks(
                 peano_tree, sequence, candidate

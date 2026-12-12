@@ -425,7 +425,7 @@ def test_multiscale_quantised_splitting_on_an_adaptive_mesh():
     assert leaves_per_tree(tree) == list(chunks)
 
 
-def test_post_smoothing_balances_siblings_and_keeps_the_parents():
+def test_post_smoothing_balances_relatives_and_keeps_the_topology():
     # Two heads of one cell of level 0 each (36 leaves) with one follower each (45 leaves),
     # and two plain trees of 9 and 45 leaves which are children of tree 0, too
     sizes = [36, 45, 36, 45, 9, 45]
@@ -449,9 +449,20 @@ def test_post_smoothing_balances_siblings_and_keeps_the_parents():
     assert max(after[0]) <= max(before[0])
     assert sorted(after[0], reverse=True) < sorted(before[0], reverse=True)
     assert after[1] == before[1]
-    assert len(after[2]) == len(before[2])
-    # Tree 0 has no siblings
-    assert after[0][0] == before[0][0]
+    assert {split.target: split.parents for split in after[2]} == {
+        split.target: split.parents for split in before[2]
+    }
+
+
+def test_post_smoothing_moves_fixed_cuts():
+    # 243 | 486 leaves with a fixed cut, tree 1 is a child of tree 0
+    tree = regular_tree(2, 3)
+    SplitTrees.split_tree(
+        tree,
+        decomposition=Decomposition.ChunkSizes([486, 243], fixed_ends=[243]),
+        multiscale_tree_topology=MultiscaleTreeTopology.Mode.OnWithPostSmoothing,
+    )
+    assert max(leaves_per_tree(tree)) < 486
 
 
 def test_multiscale_tree_topology_has_to_be_a_mode():

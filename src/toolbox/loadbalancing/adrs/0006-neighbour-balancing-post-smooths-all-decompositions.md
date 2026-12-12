@@ -118,11 +118,16 @@ not been measured again.
 
 Not measured: runtimes, and the number of splits and virtual cells which the changed cuts imply.
 
-## Update 2026-12-12: post-smoothing between siblings
+## Update 2026-12-12: post-smoothing of the multiscale tree topology
 
 `multiscale_tree_topology` of `split_tree()` is a `MultiscaleTreeTopology.Mode`. `OnWithPostSmoothing` adds
-`balance_extreme_chunks_with_siblings()` after pass 3: moves start at a largest or end at a smallest tree, donor
-and receiver have the same parent, all trees keep their parents, and the number of curve order violations does not
-grow. It applies to all decompositions, as the caller asks for it explicitly. Unlike
-`balance_neighbouring_chunks()`, it knows the tree topology and recolours the mesh for each candidate move, which
-makes it more expensive.
+`balance_extreme_chunks_with_relatives()` after pass 3: moves start at a largest or end at a smallest tree, donor
+and receiver are siblings or parent and child, the tree topology does not change, and the number of curve order
+violations does not grow. It applies to all decompositions, as the caller asks for it explicitly. The fixed cuts
+of the other passes (`ChunkSizes.fixed_ends`, resolution transitions) do not apply to it: the topology is what
+has to be preserved. Unlike `balance_neighbouring_chunks()`, it knows the tree topology and recolours the mesh
+for each candidate move, which makes it more expensive.
+
+A first version paired siblings only and kept the fixed cuts. With the multiscale quantised splitting it then
+did next to nothing: the splitting fixes every cut it moves, and the two trees which share the refined centre of
+the single black hole (8 trees) are parent and child.

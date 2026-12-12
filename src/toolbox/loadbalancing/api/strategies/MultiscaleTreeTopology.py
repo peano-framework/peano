@@ -42,9 +42,9 @@ class Mode(enum.Enum):
     On: multiscale_tree_topology().
 
     OnWithPostSmoothing: As On. Afterwards, the largest and smallest trees exchange
-    leaves with their siblings, i.e. trees with the same parent, see
-    NeighbourBalancing.balance_extreme_chunks_with_siblings(). No tree changes its
-    parent.
+    leaves with their siblings, parent or children, see
+    NeighbourBalancing.balance_extreme_chunks_with_relatives(). The tree topology does
+    not change.
     """
 
     Off = enum.auto()
