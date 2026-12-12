@@ -53,15 +53,42 @@ def _mesh_width_of_level(peano_tree: "Tree", level: int) -> float:
     return peano_tree._domain_size[0] / 3 ** (level + 1)
 
 
-def _format_initialisation_lists(
+def _cell_centre(peano_tree: "Tree", level: int, index: tuple) -> list[float]:
+    """!
+    Centre of one cell of the tree arrays
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree after the split.
+
+    @param level: int
+      Level of the tree arrays.
+
+    @param index: tuple
+      Index of the cell within the array of this level, one entry per axis.
+    """
+    cells_per_axis = 3 ** (level + 1)
+    return [
+        float(offset + (i + 0.5) * size / cells_per_axis)
+        for offset, size, i in zip(
+            peano_tree._domain_offset, peano_tree._domain_size, index
+        )
+    ]
+
+
+def _format_splits(
     parent_trees,
     subpartition_sizes,
     destination_ranks,
+    markers,
+    mesh_widths,
+    first_cells,
+    last_cells,
 ):
     """!
-    Turn the enumerated splits into the C++ initialiser lists of Hardcoded
+    Turn the enumerated splits into the C++ initialiser list of Hardcoded
 
-    Entry k of each list describes the kth split.
+    The list holds one Hardcoded::Split per split, whose entries follow the order of the
+    attributes of this struct.
 
     @param parent_trees: [int]
       Tree which splits in the kth split.
@@ -71,19 +98,46 @@ def _format_initialisation_lists(
 
     @param destination_ranks: [int]
       Rank which receives the new tree of the kth split.
+
+    @param markers: [str]
+      Split mode of the kth split.
+
+    @param mesh_widths: [float]
+      Maximum mesh width of the kth split.
+
+    @param first_cells: [[float]]
+      Centre of the first cell of the new tree of the kth split.
+
+    @param last_cells: [[float]]
+      Centre of the last cell of the new tree of the kth split.
     """
-    assert len(parent_trees) == len(subpartition_sizes)
-    assert len(destination_ranks) == len(subpartition_sizes)
+    columns = [
+        parent_trees,
+        subpartition_sizes,
+        destination_ranks,
+        markers,
+        mesh_widths,
+        first_cells,
+        last_cells,
+    ]
+    assert len({len(column) for column in columns}) == 1
 
-    def initialiser_list(values):
-        return "{" + ", ".join(str(value) for value in values) + "}"
+    def braces(values):
+        return "{" + ", ".join(values) + "}"
 
-    return (
-        initialiser_list(parent_trees)
-        + ", "
-        + initialiser_list(subpartition_sizes)
-        + ", "
-        + initialiser_list(destination_ranks)
+    return braces(
+        braces(
+            [
+                str(parent),
+                str(size),
+                str(rank),
+                _CppModes[marker],
+                repr(width),
+                braces(repr(x) for x in first),
+                braces(repr(x) for x in last),
+            ]
+        )
+        for parent, size, rank, marker, width, first, last in zip(*columns)
     )
 
 
@@ -121,10 +175,10 @@ def _normalise_markers(modes, number_of_splits):
 
 def _format_modes(markers):
     """!
-    Turn the markers into the C++ mode argument of Hardcoded
+    Summary of the split modes of a plan
 
-    The result is a single mode if all splits share the same mode, and an
-    initialiser list with one mode per split otherwise.
+    The result is a single C++ mode if all splits share the same mode, and a
+    list with one mode per split otherwise.
 
     @param markers: [str]
       One marker per split.
@@ -288,8 +342,8 @@ def create_constructor_initialisation_string(
       into the current directory. Under any other verbosity, nothing is drawn.
 
     @return `(hardcoded_config, hardcoded_mode)` where hardcoded_config is the
-      complete constructor argument string and hardcoded_mode is the mode
-      argument within this string.
+      complete constructor argument string and hardcoded_mode summarises the
+      split modes within this string (one mode, or a list with one per split).
     """
     from toolbox.loadbalancing.api.strategies.SplitPlan import extract_split_plan
 
@@ -322,17 +376,13 @@ def create_constructor_initialisation_string(
         peano_tree, modes_label=hardcoded_mode, file_name=visualisation_file
     )
 
-    hardcoded_config = (
-        "{"
-        + _format_initialisation_lists(
-            parent_trees,
-            subpartition_sizes,
-            destination_ranks,
-        )
-        + ", "
-        + hardcoded_mode
-        + ", {"
-        + ", ".join(repr(width) for width in mesh_widths)
-        + "}}"
+    hardcoded_config = _format_splits(
+        parent_trees,
+        subpartition_sizes,
+        destination_ranks,
+        markers,
+        mesh_widths,
+        [_cell_centre(peano_tree, split.level, split.first_cell) for split in plan],
+        [_cell_centre(peano_tree, split.level, split.last_cell) for split in plan],
     )
     return hardcoded_config, hardcoded_mode

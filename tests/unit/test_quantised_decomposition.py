@@ -3,6 +3,8 @@ The three passes of the offline decomposition (ADR src/toolbox/loadbalancing/adr
 multiscale quantised chunk sizes, bottom-up propagation and multiscale tree topology.
 """
 
+import re
+
 import pytest
 
 from toolbox.loadbalancing.api.input.RegularGridGenerator import RegularGridGenerator
@@ -160,10 +162,12 @@ def test_hardcoded_string_forks_on_the_level_of_the_roots():
     configuration, mode = Hardcoded.create_constructor_initialisation_string(
         tree, Hardcoded.assign_trees_to_ranks_round_Robin(4, 1), number_of_ranks=1
     )
-    assert "{0, 0, 0}, {20, 20, 21}, {0, 0, 0}" in configuration
+    # Splitting tree, number of cells, rank, mode and mesh width. Level 1 of the
+    # tree arrays has 9 cells per axis
+    for number_of_cells in ("20", "21"):
+        assert "{0, " + number_of_cells + ", 0, " + mode + ", 3.0, {" in configuration
+    assert configuration.count(mode + ", 3.0, {") == 3
     assert mode == "peano4::SplitInstruction::Mode::BottomUp"
-    # Level 1 of the tree arrays has 9 cells per axis
-    assert "{3.0, 3.0, 3.0}" in configuration
 
 
 # Pass 3
@@ -332,7 +336,11 @@ def test_chain_hardcoded_string_names_the_heads_as_parents():
         number_of_ranks=1,
     )
     parents = [split.parent for split in plan]
-    assert "{" + ", ".join(str(p) for p in parents) + "}" in configuration
+    # Each split reads {splitting tree, number of cells, rank, mode, ...}
+    assert [
+        int(parent)
+        for parent in re.findall(r"\{(\d+), \d+, \d+, peano4", configuration)
+    ] == parents
     assert any(parent != 0 for parent in parents)
 
 

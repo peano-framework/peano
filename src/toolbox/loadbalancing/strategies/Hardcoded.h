@@ -3,11 +3,15 @@
 #pragma once
 
 
+#include "peano4/utils/Globals.h"
+#include "tarch/la/Vector.h"
 #include "tarch/logging/Log.h"
 #include "toolbox/loadbalancing/AbstractLoadBalancing.h"
 
 #include <initializer_list>
+#include <limits>
 #include <list>
+#include <string>
 
 
 namespace toolbox {
@@ -27,7 +31,8 @@ namespace toolbox {
  * (deterministic) setup. It also comes in handy whenever you can transform
  * your dynamic load balancing challenge into an offline problem. The load
  * balancing's Python API contains all the tools to derive good balancing
- * strategies for offline problems (see @ref page_toolbox_loadbalancing_offline).
+ * strategies for offline problems
+ * (see @ref page_toolbox_loadbalancing_offline).
  *
  *
  * ## Enumerated splits
@@ -35,9 +40,11 @@ namespace toolbox {
  * The strategy holds an enumerated list of splits. The @f$ k @f$ th split
  * reads
  *
- * > Tree splittingTrees[k] hands numberOfCells[k] fine grid cells over to a
- * > new tree on rank destinationRanks[k], and it uses modes[k] to select
- * > these cells.
+ * > Tree splittingTree hands numberOfCells fine grid cells over to a new tree
+ * > on rank destinationRank, and it uses mode to select these cells.
+ *
+ * Each split is one instance of Split. It can name the first and last cell of
+ * the new tree, too, which the strategy does not use so far.
  *
  * The strategy does not say when a split happens. It hands out the splits
  * in the order given, and it hands out the @f$ k @f$ th split as soon as
@@ -45,7 +52,7 @@ namespace toolbox {
  * 0. the mesh is stationary, i.e. no vertex is being refined or erased
  *    anywhere,
  * 1. the splitting tree exists on this rank,
- * 2. the splitting tree holds more than numberOfCells[k] unrefined cells,
+ * 2. the splitting tree holds more than numberOfCells unrefined cells,
  *    i.e. it keeps at least one cell after the split, and
  * 3. Peano accepts the split, i.e. the splitting tree is not busy with
  *    another split or join.
@@ -104,12 +111,14 @@ namespace toolbox {
  * one rank:
  *
  * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
- * new toolbox::loadbalancing::strategies::Hardcoded(
- *   {0, 0, 0},          // splitting trees
- *   {182, 182, 182},    // number of cells
- *   {0, 0, 0},          // destination ranks
- *   peano4::SplitInstruction::Mode::AggressiveTopDown
- * );
+ * using toolbox::loadbalancing::strategies::Hardcoded;
+ *
+ * new Hardcoded({
+ *   // splitting tree, number of cells, destination rank, mode
+ *   {0, 182, 0, peano4::SplitInstruction::Mode::AggressiveTopDown},
+ *   {0, 182, 0, peano4::SplitInstruction::Mode::AggressiveTopDown},
+ *   {0, 182, 0, peano4::SplitInstruction::Mode::AggressiveTopDown}
+ * });
  * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
  *
  * Tree 0 holds 9 and then 81 cells while the mesh is built up, which is not
@@ -120,16 +129,11 @@ namespace toolbox {
  * If you change the mode of the last split into BottomUp
  *
  * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
- * new toolbox::loadbalancing::strategies::Hardcoded(
- *   {0, 0, 0},
- *   {182, 182, 182},
- *   {0, 0, 0},
- *   {
- *     peano4::SplitInstruction::Mode::AggressiveTopDown,
- *     peano4::SplitInstruction::Mode::AggressiveTopDown,
- *     peano4::SplitInstruction::Mode::BottomUp
- *   }
- * );
+ * new Hardcoded({
+ *   {0, 182, 0, peano4::SplitInstruction::Mode::AggressiveTopDown},
+ *   {0, 182, 0, peano4::SplitInstruction::Mode::AggressiveTopDown},
+ *   {0, 182, 0, peano4::SplitInstruction::Mode::BottomUp}
+ * });
  * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
  *
  * then the first two splits go out together, while the third split is not
@@ -141,12 +145,10 @@ namespace toolbox {
  * Splits can also continue to split trees that earlier splits have created:
  *
  * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
- * new toolbox::loadbalancing::strategies::Hardcoded(
- *   {0, 1},             // split 0 creates tree 1, split 1 splits tree 1
- *   {364, 182},
- *   {0, 0},
- *   peano4::SplitInstruction::Mode::BottomUp
- * );
+ * new Hardcoded({
+ *   {0, 364}, // creates tree 1
+ *   {1, 182}  // splits tree 1
+ * });
  * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
  *
  * Here, the second split waits until tree 1 exists and holds more than 182
@@ -213,36 +215,113 @@ public:
   static constexpr double OnceMeshSetupFinishes = -1.0;
 
   /**
+   * One split instruction
+   *
+   * The struct is an aggregate, i.e. you can initialise it with braces in the
+   * order of its attributes and drop the trailing ones which shall keep their
+   * default.
+   */
+  struct Split {
+    /**
+     * Value of firstCell and lastCell if the plan does not name these cells
+     */
+    static constexpr double UnknownCell = std::numeric_limits<
+      double>::quiet_NaN();
+
+    int splittingTree   = 0;
+    int numberOfCells   = 0;
+    int destinationRank = 0;
+
+    peano4::SplitInstruction::Mode mode = peano4::SplitInstruction::Mode::
+      BottomUp;
+
+    /**
+     * Maximum mesh width
+     *
+     * A split with a width h is due if and only if the smallest mesh width of
+     * the spacetree is smaller than or equal to h. It then does not wait for
+     * the mesh to become stationary. The remaining conditions of the class
+     * documentation (tree exists, enough cells, split accepted) still apply.
+     * The value OnceMeshSetupFinishes keeps the behaviour of waiting for a
+     * stationary mesh.
+     */
+    double maxMeshWidth = OnceMeshSetupFinishes;
+
+    /**
+     * Centre of the first cell of the new tree
+     *
+     * First and last refer to the Peano space-filling curve as a non-inverted
+     * traversal runs through it, among the cells which the split hands over,
+     * i.e. the cells of the new tree on the level of the split at the time of
+     * the split. Peano inverts its traversal every other sweep, so the cell
+     * which Peano assigns first can be lastCell.
+     *
+     * A number of cells alone does not say which cells the new tree gets: That
+     * depends on the direction of the traversal in which the split happens to
+     * fire. The two cells pin down the partition of the plan. We pass their
+     * centres, as the C++ side knows nothing about the arrays of the plan.
+     *
+     * The strategy does not use this information so far.
+     */
+    tarch::la::Vector<Dimensions, double> firstCell{UnknownCell};
+
+    /**
+     * Centre of the last cell of the new tree, see firstCell
+     */
+    tarch::la::Vector<Dimensions, double> lastCell{UnknownCell};
+
+    /**
+     * Has the mesh reached the state in which this split is allowed
+     *
+     * Stationary mesh for OnceMeshSetupFinishes, otherwise the smallest mesh
+     * width has to be at most maxMeshWidth.
+     *
+     * Tree 0 looks at the mesh width of the whole mesh. Any other tree, i.e.
+     * the head of a chain of ADR 0003 which hands cells on to further trees,
+     * looks at the mesh width of its own cells: other parts of the mesh are
+     * finer long before the head has unfolded the cell it has received, and the
+     * split would fire while the head holds a few coarse cells only. A tree
+     * which does not exist on this rank is not ready.
+     */
+    bool isMeshReady() const;
+
+    std::string toString() const;
+
+    /**
+     * Validate a split instruction
+     *
+     * This operation validates the split operation and amends its state if
+     * required. That means notably that it looks if the target tree does
+     * exist in an MPI environment. If not, it uses a module division to fix
+     * the assignment.
+     *
+     *
+     * ## Implementation pitfalls
+     *
+     * I originally called validateAndAmend immediately when I built up the
+     * split lists. However, this happens at startup time for many codes. At
+     * this point MPI_Init might not have been called, i.e. the rank might
+     * not yet be properly configured.
+     */
+    void validateAndAmend();
+  };
+
+  /**
    * Construct hard-coded load balancing strategy
    *
-   * The splits are passed as four initialiser lists. Entry @f$ k @f$ of
-   * each list describes the @f$ k @f$ th split. So if you pass
+   * Entry @f$ k @f$ of the list describes the @f$ k @f$ th split. So if you
+   * pass
    *
    * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-   * {2,2,2}, {11,12,13}, {22,23,24}, {BottomUp,BottomUp,AggressiveTopDown}
+   * {{2, 11, 22}, {2, 12, 23}, {2, 13, 24}}
    * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
    *
    * then tree 2 will split three times. It will deploy 11, 12 and 13 cells
    * to the ranks 22, 23 and 24, respectively. See the class documentation
-   * for when the splits happen.
-   *
-   *
-   * ## Maximum mesh widths
-   *
-   * The optional last list holds one maximum mesh width per split. A split
-   * with a width h is due if and only if the smallest mesh width of the
-   * spacetree is smaller than or equal to h. It then does not wait for the
-   * mesh to become stationary. The remaining conditions of the class
-   * documentation (tree exists, enough cells, split accepted) still apply. The
-   * value OnceMeshSetupFinishes (default, also for an empty list) keeps the
-   * behaviour of waiting for a stationary mesh.
+   * for when the splits happen, and Split for the remaining attributes.
    *
    *
    * ## Implementation
-   *
-   * We do not work with initialiser lists internally. Instead, the
-   * constructor takes the list and transforms it into a sequence of
-   * Split objects which are then held internally.
    *
    * I originally wanted the constructor to dumb some info on what
    * type of load balancing exactly had been constructed. However, some codes
@@ -260,28 +339,7 @@ public:
    * typical application case - then the initialisation consequently breaks
    * down. Both steps therefore happen in the first finishStep().
    */
-  Hardcoded(
-    std::initializer_list<int>                            splittingTrees,
-    std::initializer_list<int>                            numberOfCells,
-    std::initializer_list<int>                            destinationRanks,
-    std::initializer_list<peano4::SplitInstruction::Mode> modes,
-    std::initializer_list<double>                         maxMeshWidths = {}
-  );
-
-  /**
-   * Shortcut around other constructor
-   *
-   * In this variant, all split modes are of the same type and there's a
-   * default. See the other constructor for details.
-   */
-  Hardcoded(
-    std::initializer_list<int>     splittingTrees,
-    std::initializer_list<int>     numberOfCells,
-    std::initializer_list<int>     destinationRanks,
-    peano4::SplitInstruction::Mode mode = peano4::SplitInstruction::Mode::
-      BottomUp,
-    std::initializer_list<double> maxMeshWidths = {}
-  );
+  Hardcoded(std::initializer_list<Split> splits);
 
   /**
    * Finish the current sweep
@@ -357,56 +415,6 @@ public:
 
 private:
   static tarch::logging::Log _log;
-
-  struct Split {
-    int                            splittingTree;
-    int                            numberOfCells;
-    int                            destinationRank;
-    peano4::SplitInstruction::Mode mode;
-    double                         maxMeshWidth;
-    Split(
-      int                            splittingTree_,
-      int                            numberOfCells_,
-      int                            destinationRank_,
-      peano4::SplitInstruction::Mode mode_,
-      double                         maxMeshWidth_
-    );
-
-    /**
-     * Has the mesh reached the state in which this split is allowed
-     *
-     * Stationary mesh for OnceMeshSetupFinishes, otherwise the smallest mesh
-     * width has to be at most maxMeshWidth.
-     *
-     * Tree 0 looks at the mesh width of the whole mesh. Any other tree, i.e.
-     * the head of a chain of ADR 0003 which hands cells on to further trees,
-     * looks at the mesh width of its own cells: other parts of the mesh are
-     * finer long before the head has unfolded the cell it has received, and the
-     * split would fire while the head holds a few coarse cells only. A tree
-     * which does not exist on this rank is not ready.
-     */
-    bool isMeshReady() const;
-
-    std::string toString() const;
-
-    /**
-     * Validate a split instruction
-     *
-     * This operation validates the split operation and amends its state if
-     * required. That means notably that it looks if the target tree does
-     * exist in an MPI environment. If not, it uses a module division to fix
-     * the assignment.
-     *
-     *
-     * ## Implementation pitfalls
-     *
-     * I originally called validateAndAmend immediately when I built up the
-     * split lists. However, this happens at startup time for many codes. At
-     * this point MPI_Init might not have been called, i.e. the rank might
-     * not yet be properly configured.
-     */
-    void validateAndAmend();
-  };
 
   /**
    * Drop the splits of other ranks and validate the remaining ones

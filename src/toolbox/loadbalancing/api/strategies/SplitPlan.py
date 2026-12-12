@@ -18,7 +18,12 @@ import numpy as np
 
 from ..Tree import Tree
 from . import TreeArrays
-from .SFC import Cartesian_to_Peano_2d, Cartesian_to_Peano_3d
+from .SFC import (
+    Cartesian_to_Peano_2d,
+    Cartesian_to_Peano_3d,
+    Peano_to_Cartesian_2d,
+    Peano_to_Cartesian_3d,
+)
 
 
 @dataclass
@@ -48,6 +53,13 @@ class Split:
     @param first_position: int
       Position of the first root along the Peano curve, i.e. the index of its first leaf among the
       finest cells of the tree arrays (see curve_order_violations()).
+
+    @param first_cell: tuple
+      Index within the tree arrays of the first cell of level `level` which the split hands over,
+      in the order of the non-inverted Peano curve.
+
+    @param last_cell: tuple
+      Index of the last such cell, see first_cell.
     """
 
     parents: list[int]
@@ -56,6 +68,8 @@ class Split:
     number_of_cells: int
     roots_per_level: dict
     first_position: int = 0
+    first_cell: tuple = ()
+    last_cell: tuple = ()
 
     @property
     def parent(self) -> int:
@@ -69,11 +83,12 @@ def _root_cells(peano_tree: Tree, weights, colours):
 
     @return (dict, dict)
       Tree number to a dict of level to the pair (number of roots, set of parent colours), and
-      tree number to the position of its first root along the Peano curve.
+      tree number to the pair (first, last) of positions along the Peano curve which its roots
+      cover, counted in cells of the finest level of the tree arrays.
       Cells of level 0 have no parent: They are introduced by tree 0.
     """
     roots = {}
-    first_positions = {}
+    positions = {}
     to_peano = (
         Cartesian_to_Peano_2d if peano_tree._dimension == 2 else Cartesian_to_Peano_3d
     )
@@ -95,13 +110,14 @@ def _root_cells(peano_tree: Tree, weights, colours):
             count, parents = per_level.setdefault(level, [0, set()])
             per_level[level][0] = count + 1
             parents.add(int(parent_colours[index]))
-            position = to_peano(index, 3 ** (level + 1)) * 3 ** (
+            cells_below = 3 ** (
                 peano_tree._dimension * (peano_tree._max_level - 1 - level)
             )
-            first_positions[target] = min(
-                first_positions.get(target, position), position
-            )
-    return roots, first_positions
+            first = to_peano(index, 3 ** (level + 1)) * cells_below
+            last = first + cells_below - 1
+            previous = positions.get(target, (first, last))
+            positions[target] = (min(previous[0], first), max(previous[1], last))
+    return roots, positions
 
 
 def extract_split_plan(peano_tree: Tree) -> list[Split]:
@@ -144,8 +160,9 @@ def split_plan_of_colouring(peano_tree: Tree, weights, colours) -> list[Split]:
     @param colours: [numpy array]
       Colouring to evaluate, which may differ from the one stored in the tree.
     """
-    roots, first_positions = _root_cells(peano_tree, weights, colours)
+    roots, positions = _root_cells(peano_tree, weights, colours)
     dimension = peano_tree._dimension
+    to_cartesian = Peano_to_Cartesian_2d if dimension == 2 else Peano_to_Cartesian_3d
 
     result = []
     for target, per_level in roots.items():
@@ -156,6 +173,12 @@ def split_plan_of_colouring(peano_tree: Tree, weights, colours) -> list[Split]:
             count * 3 ** (dimension * (finest - level))
             for level, (count, _) in per_level.items()
         )
+        # The curve is hierarchical, i.e. a coarser cell covers a contiguous range of positions
+        cells_below = 3 ** (dimension * (peano_tree._max_level - 1 - finest))
+        first_cell, last_cell = [
+            to_cartesian(position // cells_below, 3 ** (finest + 1))
+            for position in positions[target]
+        ]
         result.append(
             Split(
                 parents=[first_parent] + sorted(all_parents - {first_parent}),
@@ -165,7 +188,9 @@ def split_plan_of_colouring(peano_tree: Tree, weights, colours) -> list[Split]:
                 roots_per_level={
                     level: count for level, (count, _) in per_level.items()
                 },
-                first_position=first_positions[target],
+                first_position=positions[target][0],
+                first_cell=first_cell,
+                last_cell=last_cell,
             )
         )
     parent_of = {split.target: split.parent for split in result}
