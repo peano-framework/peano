@@ -111,11 +111,29 @@ def test_old_decomposition_was_worse_than_the_new_one():
     assert max(chunks) / (19683 / 12) < 1.01
 
 
+def test_cuts_move_onto_the_coarsest_multiples_first():
+    # 3d, 12 trees of 1640.25 leaves: k=3 (19683) has no multiple in any window. Eight cuts reach a
+    # multiple of 729 (k=2), the other three only one of 27 (k=1).
+    chunks = Decomposition.quantised_chunk_sizes(19683, 12, 3, maximum_imbalance=0.2)
+    assert len(chunks.fixed_ends) == 11
+    assert all(end % 27 == 0 for end in chunks.fixed_ends)
+    assert sum(1 for end in chunks.fixed_ends if end % 729 == 0) == 8
+    assert all(0.8 * 19683 / 12 <= chunk <= 1.2 * 19683 / 12 for chunk in chunks)
+
+
+def test_multiples_refer_to_the_position_along_the_whole_curve():
+    chunks = Decomposition.quantised_chunk_sizes(729, 4, 2, 0.2, offset=100)
+    assert len(chunks.fixed_ends) > 0
+    assert all((100 + end) % 9 == 0 for end in chunks.fixed_ends)
+
+
 def test_quantised_splitting_of_a_tree():
     tree = regular_tree(2, 3)
     chunks = Decomposition.quantised_splitting(tree, number_of_subtrees=4)
     assert sum(chunks) == 729
-    assert chunks == [180, 180, 180, 189]
+    # Cuts along the curve at 162, 369 and 567, i.e. multiples of 9; tree 0 has the last chunk
+    assert chunks == [162, 162, 207, 198]
+    assert chunks.fixed_ends == [162, 369, 567]
     assert Decomposition.quantised_splitting(tree, number_of_subtrees=1) == ("", "")
 
 
@@ -464,7 +482,8 @@ def test_multiscale_quantised_splitting_on_an_adaptive_mesh():
     chunks = Decomposition.multiscale_quantised_splitting(
         tree, number_of_subtrees=4, maximum_imbalance=0.5
     )
-    assert chunks.fixed_ends == [2700]
+    # The transition, and the cuts which the quantisation moves onto multiples of 9
+    assert chunks.fixed_ends == [729, 1782, 2700]
     assert sum(chunks) == leaves
     assert max(chunks) <= leaves / 4 * 1.5
     SplitTrees.split_tree(tree, decomposition=chunks, multiscale_tree_topology=True)

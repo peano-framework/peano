@@ -21,19 +21,23 @@ Three passes which are composed on demand. A later pass does not need the earlie
 ### Pass 1: quantised sizes (`Decomposition.quantised_splitting()`)
 
 Input: the number of leaves `N`, the number of trees `n`, the dimension `d`, and a tolerance `tol`
-(`maximum_imbalance`, default 0.1). Output: chunk sizes.
+(`maximum_imbalance`). Output: chunk sizes. Revised on 2026-12-12.
 
-- The optimum is `N/n`. A chunk size `s` is admissible if `(1-tol) N/n <= s <= (1+tol) N/n`.
-- `k_max` is the largest `k` such that `3^(k d)` is not larger than the upper bound of the window.
-- For `k = k_max, k_max-1, ..., 1` (granularity `g = 3^(k d)`), we hand out as many chunks as possible which
-  are a multiple of `g`: the multiple of `g` closest to the mean of the remaining cells over the remaining
-  trees, as long as it is admissible, and as long as the mean of the rest stays admissible. If no such chunk
-  exists, we continue with `k-1`.
-- The finest granularity (`k = 0`) distributes the rest equidistantly.
-- The chunks come out coarse first. Each chunk therefore starts at a multiple of its own granularity, i.e.
-  along the space-filling curve of a regular mesh, a chunk of `m 3^(k d)` cells consists of `m` complete
-  cells of a coarser level.
-- Without admissible chunks (e.g. `tol = 0`), the outcome is the equidistant decomposition.
+- Start with the equidistant cuts along the space-filling curve, i.e. chunks of `N/n` leaves.
+- Take the smallest `k` with `N/n <= 3^(k d)`.
+- Run through the cuts along the curve. Move each cut onto a multiple of `3^(k d)` if both chunks next to it
+  then stay within `(1 +- tol) N/n`; of these multiples, take the closest one. A moved cut stays for good:
+  neither later `k`, the post-smoothing nor the alignment with coarse cells move it.
+- Decrement `k` and repeat for the remaining cuts, down to `k=1`.
+- Without any admissible multiple (e.g. `tol = 0`), the outcome is the equidistant decomposition.
+- The routine counts leaves. On a regular mesh, a multiple of `3^(k d)` is a face of a cell `k` levels above the
+  leaves. Behind a refined region of an adaptive mesh, it is not: single black hole AMR 1 with 8 trees has a cut
+  at 9477 = 13 x 729 (start of the centre cube), but none at its end (17356).
+
+Before the revision, the pass handed out as many chunks of multiples of `3^(k d)` as possible, coarsest first,
+and the rest equidistantly. It quantised the chunk sizes rather than the positions of the cuts, and it gave
+tree 0 the first chunk although tree 0 sits at the end of the curve. The measurements below are those of this
+former version.
 
 ### Pass 2: bottom-up propagation (`BottomUpPropagation.bottom_up_propagation()`)
 

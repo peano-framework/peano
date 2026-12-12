@@ -52,7 +52,7 @@ are optional, i.e. you pick what you need. All steps live in `src/toolbox/loadba
 | Input | `input.GridPatchFileReader.GridPatchFileReader()`, `GridPatchIndexFileReader()` | Reads the mesh (and the current decomposition, one patch file per tree) from the patch files of a run. | @ref offline_lb_input |
 | Input | `input.CustomGridGenerator.CustomGridGenerator()` | Reads a tree from a YAML file which `strategies.SplitTrees.generate_tree_yaml()` has written. | @ref offline_lb_input |
 | Sizes | `strategies.Decomposition.equidistant_splitting()` | Every tree gets the same number of leaves (up to one). | @ref offline_lb_sizes |
-| Sizes | *`strategies.Decomposition.quantised_splitting()`* | Pass 1 of ADR 0003: chunks of @f$ m \cdot 3^{kd} @f$ leaves, i.e. complete subtrees, within a tolerance of the optimum. | @ref offline_lb_sizes |
+| Sizes | *`strategies.Decomposition.quantised_splitting()`* | Pass 1 of ADR 0003: equidistant cuts move onto multiples of @f$ 3^{kd} @f$ leaves, the largest @f$ k @f$ first, within a tolerance of the optimum. | @ref offline_lb_sizes |
 | Sizes | *`strategies.Decomposition.level_wise_bottom_up_splitting()`* | Fills the trees level by level from the finest. A tree never continues on the next coarser level (ADR 0004). | @ref offline_lb_sizes |
 | Leaves | `strategies.SplitTrees.split_tree()` | Hands the leaves out to the trees depth-first along Peano's space-filling curve. With the level-wise bottom-up sizes, level by level from the finest. | @ref offline_lb_leaves |
 | Hierarchy | *`split_tree(..., enable_optimize_hierarchy=True)`* | Lifts mixed parents to their dominant tree to lower the number of splits. Predates the passes below. | -- |
@@ -122,10 +122,12 @@ Right: the first mesh after a round trip through a YAML file.
 `Decomposition.equidistant_splitting()` returns the number of leaves per tree. The first trees get the remainder.
 It is the baseline.
 
-`Decomposition.quantised_splitting()` is pass 1 of the quantised decomposition (ADR 0003): The chunks are
-multiples @f$ m \cdot 3^{kd} @f$ of complete subtrees, as coarse as the tolerance `maximum_imbalance` (default 0.1) allows.
-Each chunk then starts at the boundary of a cell of a coarser level, i.e. the later passes can hand cells over instead of
-single leaves. Without admissible chunks, e.g. with a tolerance of zero, the result is the equidistant one.
+`Decomposition.quantised_splitting()` is pass 1 of the quantised decomposition (ADR 0003). It cuts the curve
+equidistantly and then moves the cuts onto multiples of @f$ 3^{kd} @f$ leaves, the largest @f$ k @f$ first, as long as the
+chunks next to the cut stay within the tolerance `maximum_imbalance`. A moved cut stays for good. On a regular mesh,
+such a multiple is a face of a coarser cell, i.e. the later passes can hand cells over instead of single leaves. Behind
+a refined region of an adaptive mesh, it is not, as the routine counts leaves. With a tolerance of zero, the result is
+the equidistant decomposition.
 
 `Decomposition.level_wise_bottom_up_splitting()` fills the trees level by level, starting with the finest one (ADR 0004). Each
 tree takes up to the equidistant number of leaves from one level. If a level runs out of leaves, the tree remains smaller, and the
@@ -134,8 +136,7 @@ levels. Whether Hardcoded realises such a plan at runtime has not been verified.
 
 @image html offline-lb-sizes.png
 
-The equidistant chunks are within one leaf of the optimum. The quantised ones deviate by a few percent but stay
-on cell boundaries. Whether this pays off depends on what follows: on its own, pass 1 changes little
+The equidistant chunks are within one leaf of the optimum. The quantised ones deviate by up to the tolerance. Whether this pays off depends on what follows: on its own, pass 1 changes little
 (ADR 0003, results).
 
 

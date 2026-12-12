@@ -268,7 +268,7 @@ def parse_arguments():
             "level-wise-bottom-up",
         ],
         default="equidistant",
-        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. quantised: chunk sizes are multiples of 3^(k*d) cells as coarse as --quantised-tolerance allows, i.e. trees hold (almost) complete subtrees and few virtual cells. multiscale-quantised: quantised for adaptive meshes, i.e. the cuts move onto resolution transitions (with --mesh-file; on the regular mesh it equals quantised). level-wise-bottom-up: equidistant chunk sizes, but the finest level is handed out first, and a tree never continues on the next coarser level, i.e. it stays smaller if its level runs out of cells. The last tree takes the rest.",
+        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. quantised: the cuts move from their equidistant positions onto multiples of 3^(k*d) cells, the largest k first, as far as --quantised-tolerance allows, i.e. on a regular mesh trees hold (almost) complete subtrees and few virtual cells. multiscale-quantised: quantised for adaptive meshes, i.e. the cuts move onto resolution transitions (with --mesh-file; on the regular mesh it equals quantised). level-wise-bottom-up: equidistant chunk sizes, but the finest level is handed out first, and a tree never continues on the next coarser level, i.e. it stays smaller if its level runs out of cells. The last tree takes the rest.",
     )
     balancing.add_argument(
         "--quantised-tolerance",

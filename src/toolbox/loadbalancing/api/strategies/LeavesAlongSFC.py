@@ -23,6 +23,7 @@ continues with the next coarser one (see distribute_leaves_along_sfc()).
 
 from collections import Counter
 
+import itertools
 import numpy as np
 
 from ..Tree import Tree
@@ -331,8 +332,12 @@ def distribute_leaves_along_sfc(
     else:
         ends = _atomic_chunk_ends(atom_of_leaf, decomposition[1:])
 
-    # Neither of the two passes below moves a cut which sits on a resolution transition
-    fixed_ends = fixed_ends + ends_on_transitions(sequence, ends)
+    # A fixed cut is a position along the curve before the cuts have been snapped to atoms.
+    # Neither of the two passes below moves it, or a cut which sits on a resolution transition.
+    planned_ends = itertools.accumulate(decomposition[1:])
+    fixed_ends = [
+        end for planned, end in zip(planned_ends, ends) if planned in fixed_ends
+    ] + ends_on_transitions(sequence, ends)
 
     if getattr(decomposition, "balance_neighbours", False):
         ends = _balance_chunk_ends(
