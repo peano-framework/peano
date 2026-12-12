@@ -2,17 +2,20 @@
 
 #include "grid.h"
 #include "GridTraversalEvent.h"
-#include "PeanoCurve.h"
-#include "TraversalObserver.h"
 #include "peano4/datamanagement/CellMarker.h"
 #include "peano4/datamanagement/FaceMarker.h"
 #include "peano4/datamanagement/VertexMarker.h"
 #include "peano4/parallel/Node.h"
 #include "peano4/parallel/SpacetreeSet.h"
 #include "peano4/utils/Loop.h"
+#include "PeanoCurve.h"
 #include "tarch/logging/Statistics.h"
 #include "tarch/mpi/Rank.h"
 #include "tarch/multicore/Lock.h"
+#include "TraversalObserver.h"
+
+#include <algorithm>
+#include <cmath>
 
 tarch::logging::Log peano4::grid::Spacetree::_log("peano4::grid::Spacetree");
 
@@ -1249,7 +1252,11 @@ void peano4::grid::Spacetree::descend(
     evaluateGridControlEvents(fineGridStates[peano4::utils::dLinearised(k, 3)], vertices, fineGridVertices);
   }
 
-  splitCellTopDown(vertices, fineGridVertices);
+  splitCellTopDown(
+    fineGridStates[peano4::utils::dLinearised(k, 3)],
+    vertices,
+    fineGridVertices
+  );
 
   GridTraversalEvent enterCellTraversalEvent = _gridTraversalEventGenerator.createEnterCellTraversalEvent(
     vertices,
@@ -1364,7 +1371,11 @@ void peano4::grid::Spacetree::descend(
     );
   }
 
-  splitOrJoinCellBottomUp(vertices, fineGridVertices);
+  splitOrJoinCellBottomUp(
+    fineGridStates[peano4::utils::dLinearised(k, 3)],
+    vertices,
+    fineGridVertices
+  );
 
   //
   // Store vertices
@@ -1683,7 +1694,9 @@ bool peano4::grid::Spacetree::isCellSplitCandidate(
 }
 
 void peano4::grid::Spacetree::splitOrJoinCellBottomUp(
-  GridVertex coarseGridVertices[TwoPowerD], GridVertex fineGridVertices[TwoPowerD]
+  const AutomatonState& fineGridState,
+  GridVertex            coarseGridVertices[TwoPowerD],
+  GridVertex            fineGridVertices[TwoPowerD]
 ) {
   [[maybe_unused]] constexpr int NoSplit = -1;
 
@@ -1719,7 +1732,7 @@ void peano4::grid::Spacetree::splitOrJoinCellBottomUp(
       }
       _splittedCells.push_back(NoSplit);
     } else if (isSplitCandidate and not isRefined) {
-      int targetSpacetreeId = getSplittingTree();
+      int targetSpacetreeId = getSplittingTree(fineGridState, false);
       if (targetSpacetreeId >= 0) {
         updateVertexRanksWithinCell(fineGridVertices, targetSpacetreeId);
         updateSplittingCounter(targetSpacetreeId);
@@ -1752,15 +1765,17 @@ void peano4::grid::Spacetree::splitOrJoinCellBottomUp(
 }
 
 void peano4::grid::Spacetree::splitCellTopDown(
-  GridVertex coarseGridVertices[TwoPowerD], GridVertex fineGridVertices[TwoPowerD]
+  const AutomatonState& fineGridState,
+  GridVertex            coarseGridVertices[TwoPowerD],
+  GridVertex            fineGridVertices[TwoPowerD]
 ) {
   [[maybe_unused]] constexpr int NoSplit = -1;
 
   if (not _splitTriggered.empty() and _splitTriggered.begin()->second.mode == peano4::SplitInstruction::Mode::AggressiveTopDown) {
     const bool isParentSplit     = not _splittedCells.empty();
-    const int  targetSpacetreeId = getSplittingTree();
+    const bool isRefined         = isSpacetreeNodeRefined(fineGridVertices);
+    const int  targetSpacetreeId = getSplittingTree(fineGridState, isRefined);
     const bool isSplitCandidate = targetSpacetreeId >= 0 and isCellSplitCandidate(coarseGridVertices, fineGridVertices);
-    const bool isRefined        = isSpacetreeNodeRefined(fineGridVertices);
 
     if (isParentSplit and isRefined) {
       assertion(isSpacetreeNodeLocal(fineGridVertices, false, false));
@@ -1770,8 +1785,14 @@ void peano4::grid::Spacetree::splitCellTopDown(
     } else if (isParentSplit and not isRefined) {
       assertion(isSpacetreeNodeLocal(fineGridVertices, false, false));
       assertion(isSpacetreeNodeLocal(coarseGridVertices, false, false));
-      updateSplittingCounter(targetSpacetreeId);
       int parentId = _splittedCells.back();
+      // The cell goes where its parent goes. With ranges, this does not have to
+      // be the tree which getSplittingTree() picks for the cell
+      updateSplittingCounter(
+        getSplitInstruction(parentId).range.has_value()
+          ? parentId
+          : targetSpacetreeId
+      );
       _splittedCells.push_back(parentId);
     } else if (not isParentSplit and isSplitCandidate and isRefined) {
       assertion(isSpacetreeNodeLocal(fineGridVertices, false, false));
@@ -1822,13 +1843,121 @@ void peano4::grid::Spacetree::updateSplittingCounter(int treeId) {
   }
 }
 
-int peano4::grid::Spacetree::getSplittingTree() const {
-  for (auto& p : _splitTriggered) {
-    if (p.second.numberOfFineGridCells > 0) {
+int peano4::grid::Spacetree::getSplittingTree(
+  const AutomatonState& cell,
+  bool                  isRefined
+) const {
+  for (const auto& p : _splitTriggered) {
+    if (p.second.numberOfFineGridCells > 0 and p.second.range.has_value()
+        and isCellWithinRange(_root, cell, *p.second.range, isRefined)) {
+      return p.first;
+    }
+  }
+  for (const auto& p : _splitTriggered) {
+    if (p.second.numberOfFineGridCells > 0 and not p.second.range.has_value()) {
       return p.first;
     }
   }
   return -1;
+}
+
+const peano4::SplitInstruction& peano4::grid::Spacetree::getSplitInstruction(
+  int treeId
+) const {
+  return _splitTriggered.at(treeId);
+}
+
+int peano4::grid::Spacetree::compareAlongCurve(
+  const AutomatonState&                        root,
+  const tarch::la::Vector<Dimensions, double>& cellCentre,
+  const tarch::la::Vector<Dimensions, double>& point,
+  double                                       resolution
+) {
+  AutomatonState state = root;
+
+  while (state.getH()(0) > resolution * (1.0 + 1e-10)) {
+    tarch::la::Vector<Dimensions, int> cellChild;
+    tarch::la::Vector<Dimensions, int> pointChild;
+    for (int d = 0; d < Dimensions; d++) {
+      const double childWidth = state.getH()(d) / 3.0;
+      cellChild(d)            = std::clamp(
+        static_cast<int>(
+          std::floor((cellCentre(d) - state.getX()(d)) / childWidth)
+        ),
+        0,
+        2
+      );
+      pointChild(d) = std::clamp(
+        static_cast<int>(std::floor((point(d) - state.getX()(d)) / childWidth)),
+        0,
+        2
+      );
+    }
+
+    AutomatonState fineGridStates[ThreePowerD];
+    refineState(state, fineGridStates);
+
+    const int cellIndex  = peano4::utils::dLinearised(cellChild, 3);
+    const int pointIndex = peano4::utils::dLinearised(pointChild, 3);
+    if (cellIndex != pointIndex) {
+      peano4::utils::LoopDirection loopDirection = PeanoCurve::getLoopDirection(
+        state
+      );
+      // clang-format off
+      int result = 0;
+      zfor3(k, loopDirection)
+        const int childIndex = peano4::utils::dLinearised(k, 3);
+        if (result == 0 and childIndex == cellIndex) {
+          result = -1;
+        }
+        if (result == 0 and childIndex == pointIndex) {
+          result = 1;
+        }
+      endzfor
+      return result;
+      // clang-format on
+    }
+
+    state = fineGridStates[cellIndex];
+  }
+
+  return 0;
+}
+
+bool peano4::grid::Spacetree::isCellWithinRange(
+  const AutomatonState&                      root,
+  const AutomatonState&                      cell,
+  const peano4::SplitInstruction::CellRange& range,
+  bool                                       isRefined
+) {
+  const tarch::la::Vector<Dimensions, double>
+               cellCentre = cell.getX() + 0.5 * cell.getH();
+  const double resolution = std::max(cell.getH()(0), range.cellWidth);
+
+  const int comparedToFirst = compareAlongCurve(
+    root,
+    cellCentre,
+    range.firstCell,
+    resolution
+  );
+  const int comparedToLast = compareAlongCurve(
+    root,
+    cellCentre,
+    range.lastCell,
+    resolution
+  );
+
+  // Both -1 or both 1 means that the cell is on one side of the whole range.
+  // Which side depends on the traversal direction, i.e. we must not care
+  if (comparedToFirst * comparedToLast > 0) {
+    return false;
+  }
+
+  const bool isCoarserThanRangeCells = range.cellWidth > 0.0
+                                       and cell.getH()(0
+                                           ) > range.cellWidth * (1.0 + 1e-10);
+  const bool containsAnEnd = comparedToFirst == 0 or comparedToLast == 0;
+  return not(isRefined and isCoarserThanRangeCells and containsAnEnd);
 }
 
 peano4::grid::GridStatistics peano4::grid::Spacetree::getGridStatistics() const { return _statistics; }

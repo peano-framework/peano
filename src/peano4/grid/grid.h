@@ -2,12 +2,13 @@
 // use, please see the copyright notice at www.peano-framework.org
 #pragma once
 
+#include "GridVertex.h"
+
 #include <list>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
-
-#include "GridVertex.h"
 
 namespace peano4 {
   /**
@@ -34,8 +35,51 @@ namespace peano4 {
   struct SplitInstruction {
     enum class Mode { AggressiveTopDown, BottomUp };
 
+    /**
+     * Part of the space-filling curve a split is restricted to
+     *
+     * A split with a range only hands over cells which lie between firstCell
+     * and lastCell along the Peano space-filling curve, both ends included.
+     * numberOfFineGridCells still applies, i.e. the range is a guard on top of
+     * the cell count.
+     *
+     *
+     * ## First and last can be inverted
+     *
+     * Peano inverts its traversal every other mesh sweep, so there is no such
+     * thing as the one direction of the curve: The cell which the traversal
+     * meets first can be lastCell. The range hence is not ordered. A cell is
+     * within the range if it is not before both ends and not behind both ends,
+     * which holds for either direction and for either order of the two ends.
+     * You may swap firstCell and lastCell without changing anything.
+     *
+     *
+     * ## Cell width
+     *
+     * A cell is identified by its centre. The centre alone does not say how
+     * big the cell is, so please pass the mesh width of firstCell and lastCell
+     * in cellWidth. Cells which are finer than this width, i.e. which lie
+     * within one of the two cells, are then part of the range, too. Any bound
+     * which is not smaller than the width of the two cells and smaller than
+     * the width of their parents does, as we take the coarsest level whose
+     * mesh width does not exceed cellWidth. With the default 0, we compare at
+     * the resolution of the cell in question, i.e. the two points have to lie
+     * on the finest cells of the range.
+     */
+    struct CellRange {
+      tarch::la::Vector<Dimensions, double> firstCell;
+      tarch::la::Vector<Dimensions, double> lastCell;
+      double                                cellWidth = 0.0;
+    };
+
     int  numberOfFineGridCells;
     Mode mode;
+
+    /**
+     * Without a range (default), the split takes the next cells which the
+     * traversal meets
+     */
+    std::optional<CellRange> range = std::nullopt;
 
     static std::string toString(Mode mode);
     std::string        toString() const;

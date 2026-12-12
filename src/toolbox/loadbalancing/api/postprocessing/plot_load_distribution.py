@@ -1,7 +1,6 @@
 # This file is part of the ExaHyPE2 project. For conditions of distribution and 
 # use, please see the copyright notice at www.peano-framework.org
 import argparse
-import os
 
 
 from OutputFile import OutputFile
@@ -53,10 +52,8 @@ def plot_cells_per_rank( data: OutputFile,
     
   symbol_counter = 0
   colour_counter = 0
-  line_counter   = 0
   my_alpha       = 0.1+(1.0-0.3)/len(Ranks)
   
-  final_number_of_cells = 0
   
   for rank in Ranks:
     local_cells = data.local_cells_per_snapshot( rank )
@@ -71,7 +68,7 @@ def plot_cells_per_rank( data: OutputFile,
                   label="#cells per tree on rank " + str(rank) )  
           
     if plot_remote_cells:
-      remote_cells = data.remote_cells_per_snapshot( rank )
+      remote_cells = data.virtual_cells_per_snapshot( rank )
       x_data_flattened, y_data_flattened = flatten( remote_cells )
       x_data_flattened, y_data_flattened = remove_duplicates( x_data_flattened, y_data_flattened )
       plt.scatter(x_data_flattened, 
@@ -90,7 +87,6 @@ def plot_cells_per_rank( data: OutputFile,
       symbol_counter = 0
     if colour_counter>=len(Colours):
       colour_counter = 0
-      line_counter  += 1
 
      
  
@@ -99,7 +95,6 @@ def plot_trees_per_rank( data: OutputFile ):
   
   symbol_counter = 0
   colour_counter = 0
-  my_alpha       = 0.1
   for rank in Ranks:
     y_data = data.trees_per_snapshot( rank )
     x_data = range(0,len(y_data))

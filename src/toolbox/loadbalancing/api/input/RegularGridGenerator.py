@@ -102,7 +102,7 @@ See the load balancing API documentation for complete workflow integration detai
 def RegularGridGenerator(
     name=None, max_level=None, dimensions=None, domain_offset=None, domain_size=None
 ):
-    """
+    """!
     Generate an artificial regular grid with uniform refinement for testing purposes.
     
     This function creates a complete regular grid structure where all regions are
@@ -124,46 +124,60 @@ def RegularGridGenerator(
     - **Regression Testing**: Ensure consistent behavior across code changes
     - **Educational Examples**: Demonstrate API functionality with simple cases
     
-    Args:
-        name (str, optional): Descriptive name for the generated tree (e.g., "TestGrid_L4").
-            If not provided, a deterministic default name is generated from dimensions and level.
-        max_level (int): Maximum refinement level (must be > 0)
-        dimensions (int): Spatial dimensions (2 for 2D, 3 for 3D)
-        domain_offset (list of float): Coordinates of the lower left corner of the
-            computational domain, one entry per dimension. The grid is the
-            same one the simulation constructs, i.e. its cells have the absolute
-            width domain_size / 3^(max_level).
-        domain_size (list of float): Extent of the computational domain along each
-            axis. The load balancing strategies derive absolute mesh widths from it
-            (e.g. the maximum mesh width of Hardcoded), i.e. a unit
-            domain is wrong for a simulation on another one.
-        
-    Returns:
-        Tree: Tree object with complete regular grid structure
-        
-    Example:
-        ```python
-        # Create a 2D regular grid for testing
-        test_tree = RegularGridGenerator(
-            name="Uniform_Test_2D",
-            max_level=4,
-            dimensions=2,
-            domain_offset=[0.0, 0.0],
-            domain_size=[1.0, 1.0],
-        )
-        
-        print(f"Generated tree: {test_tree._name}")
-        print(f"Total cells: {test_tree._leaf_count}")
-        print(f"Levels: {test_tree._max_level}")
-        
-        # Apply splitting for load balancing test
-        from strategies.SplitTrees import split_tree
-        split_tree(test_tree, number_of_subtrees=3)
-        ```
-        
-    Note:
-        - For large max_level values, memory usage grows as 3^(dimensions * max_level)
-        - Generated trees are deterministic - same parameters always produce identical results
+    ## Arguments:
+
+    @param name: str, optional
+      Descriptive name for the generated tree (e.g., "TestGrid_L4").
+      If not provided, a deterministic default name is generated from dimensions and level.
+
+    @param max_level: int
+      Maximum refinement level (must be > 0)
+
+    @param dimensions: int
+      Spatial dimensions (2 for 2D, 3 for 3D)
+
+    @param domain_offset: list of float
+      Coordinates of the lower left corner of the
+      computational domain, one entry per dimension. The grid is the
+      same one the simulation constructs, i.e. its cells have the absolute
+      width domain_size / 3^(max_level).
+
+    @param domain_size: list of float
+      Extent of the computational domain along each
+      axis. The load balancing strategies derive absolute mesh widths from it
+      (e.g. the maximum mesh width of Hardcoded), i.e. a unit
+      domain is wrong for a simulation on another one.
+
+    ## Returns:
+
+    Tree: Tree object with complete regular grid structure
+
+    ## Example:
+
+    ```python
+    # Create a 2D regular grid for testing
+    test_tree = RegularGridGenerator(
+        name="Uniform_Test_2D",
+        max_level=4,
+        dimensions=2,
+        domain_offset=[0.0, 0.0],
+        domain_size=[1.0, 1.0],
+    )
+
+    print(f"Generated tree: {test_tree._name}")
+    print(f"Total cells: {test_tree._leaf_count}")
+    print(f"Levels: {test_tree._max_level}")
+
+    # Apply splitting for load balancing test
+    from strategies.SplitTrees import split_tree
+    from strategies.Decomposition import equidistant_splitting
+    split_tree(test_tree, equidistant_splitting(test_tree, 3))
+    ```
+
+    ## Notes:
+
+    - For large max_level values, memory usage grows as 3^(dimensions * max_level)
+    - Generated trees are deterministic - same parameters always produce identical results
     """
     if max_level is None:
         raise ValueError("max_level must be provided")
@@ -223,8 +237,7 @@ def RegularGridGenerator(
     peano_tree = Tree(name, dimensions, list(domain_offset), list(domain_size))
     peano_tree.read_in_tree_from_artificial(
         input_artificial_arrays=artificial_arrays, 
-        max_level=max_level, 
-        weighted=False
+        max_level=max_level
     )
 
     print(f"Regular grid generation completed successfully")

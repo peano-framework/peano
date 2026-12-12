@@ -2,7 +2,7 @@
 # use, please see the copyright notice at www.peano-framework.org
 """!
 
-Third pass of the quantised decomposition: multiscale tree topology (chains of partitions)
+Third pass of the offline decomposition: multiscale tree topology (chains of partitions)
 
 See the ADR toolbox/loadbalancing/adrs/0003. After the bottom-up propagation, each tree is
 a union of few root cells, and tree 0 hands over all of them. If a sequence of trees
@@ -21,6 +21,8 @@ and the head of the outer chain forks the head of the inner one.
 
 """
 
+import enum
+
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -28,6 +30,26 @@ import numpy as np
 from ..Tree import Tree
 from . import TreeArrays
 from .BottomUpPropagation import bottom_up_propagation
+from .SplitPlan import is_tree_topology, split_plan_of_colouring
+
+
+class Mode(enum.Enum):
+    """!
+    What split_tree() does about the multiscale tree topology
+
+    Off: The pass does not run.
+
+    On: multiscale_tree_topology().
+
+    OnWithPostSmoothing: As On. Afterwards, one largest and one smallest tree exchange
+    leaves with their neighbours along the curve, if these are siblings, parent or
+    children, see NeighbourBalancing.balance_extreme_chunks_with_relatives(). The tree
+    topology does not change.
+    """
+
+    Off = enum.auto()
+    On = enum.auto()
+    OnWithPostSmoothing = enum.auto()
 
 
 @dataclass
@@ -92,8 +114,87 @@ def _contains(level: int, coordinates, inner_level: int, inner_coordinates) -> b
     ) == tuple(coordinates)
 
 
+def _trees_below(level: int, coordinates, leaf_mask, colours) -> dict:
+    """! Number of leaves of each tree below a cell (the cell itself counts if it is a leaf)"""
+    result: dict[int, int] = {}
+    for finer in range(level, len(colours)):
+        width = 3 ** (finer - level)
+        block = tuple(slice(c * width, (c + 1) * width) for c in coordinates)
+        numbers, counts = np.unique(
+            colours[finer][block][leaf_mask[finer][block]], return_counts=True
+        )
+        for number, count in zip(numbers, counts):
+            result[int(number)] = result.get(int(number), 0) + int(count)
+    return result
+
+
+def adopt_mixed_cells(peano_tree: Tree) -> int:
+    """!
+    Let one tree of a mixed cell become the parent of the others
+
+    The bottom-up propagation gives a cell with the leaves of several trees to tree 0. If
+    tree 0 holds none of these leaves, it is no parent of the trees in this cell by necessity:
+    One of them can own the cell, and the roots of the others then lie below a cell of this tree.
+    The routine runs from the finest to the coarsest level. In a cell which still has colour 0
+    and holds leaves of at least two trees but none of tree 0, it picks the tree with most leaves
+    in the cell (the smaller number wins a tie) as head and colours the cell with it. The other mixed
+    cells below an adopted cell go to the head, too.
+
+    The trees have to form a tree afterwards (SplitPlan.is_tree_topology()). A head is vetoed if, with its
+    colour in this cell, a tree has roots below two different trees, e.g. because it has cells
+    both inside and outside of the cell, or becomes its own ancestor. The routine then tries the
+    next tree of the cell. If all are vetoed, the cell stays with tree 0.
+
+    The head of a coarse cell forks before the siblings which fork on finer levels, even if its cells
+    lie later along the curve: SplitPlan.curve_order_violations() then reports the plan (see ADR 0003).
+    Cells which hold leaves of tree 0 stay with tree 0, which is the parent already.
+
+    ## Arguments:
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree after the bottom-up propagation (modified in place).
+
+    ## Returns:
+
+    Number of cells which have been given to a tree.
+    """
+    weights, colours = TreeArrays.read_arrays(peano_tree)
+    leaf_mask = TreeArrays.leaf_masks(weights)
+    adopted = 0
+    for level in range(len(weights) - 1, -1, -1):
+        candidates = weights[level] == 1
+        candidates &= ~leaf_mask[level]
+        candidates &= colours[level] == 0
+        for index in np.argwhere(candidates):
+            index = tuple(int(i) for i in index)
+            leaves = _trees_below(level, index, leaf_mask, colours)
+            if len(leaves) < 2 or 0 in leaves:
+                continue
+            for head in sorted(leaves, key=lambda tree: (-leaves[tree], tree)):
+                proposal = [colour.copy() for colour in colours]
+                proposal[level][index] = head
+                for finer in range(level + 1, len(weights)):
+                    width = 3 ** (finer - level)
+                    block = tuple(slice(c * width, (c + 1) * width) for c in index)
+                    inner = (
+                        (weights[finer][block] == 1)
+                        & ~leaf_mask[finer][block]
+                        & (proposal[finer][block] == 0)
+                    )
+                    proposal[finer][block][inner] = head
+                plan = split_plan_of_colouring(peano_tree, weights, proposal)
+                if not is_tree_topology(plan):
+                    continue
+                colours = proposal
+                adopted += 1
+                break
+    if adopted > 0:
+        TreeArrays.write_colours(peano_tree, weights, colours)
+    return adopted
+
+
 def multiscale_tree_topology(
-    peano_tree: Tree, minimum_chain_length: int = 2
+    peano_tree: Tree, minimum_chain_length: int = 2, adopt_cells: bool = True
 ) -> list[Chain]:
     """!
     Find the chains of the multiscale tree topology and give the cells of a chain to its head
@@ -119,11 +220,22 @@ def multiscale_tree_topology(
     @param minimum_chain_length: int
       Smallest number of trees which a chain has to join.
 
+    @param adopt_cells: bool
+      Run adopt_mixed_cells() afterwards, i.e. let a tree of each remaining mixed cell become
+      the parent of the other trees there.
+
     @return [Chain]
       The maximal chains (the nested ones are attached to them).
     """
-    if not getattr(peano_tree, "_early_forks", False):
-        bottom_up_propagation(peano_tree)
+    bottom_up_propagation(peano_tree)
+    chains = _find_chains(peano_tree, minimum_chain_length)
+    if adopt_cells:
+        adopt_mixed_cells(peano_tree)
+    return chains
+
+
+def _find_chains(peano_tree: Tree, minimum_chain_length: int) -> list[Chain]:
+    """! Find the chains and colour their cells, see multiscale_tree_topology()"""
 
     weights, colours = TreeArrays.read_arrays(peano_tree)
     leaf_mask = TreeArrays.leaf_masks(weights)

@@ -2,11 +2,11 @@
 # use, please see the copyright notice at www.peano-framework.org
 """!
 
-Create the quantised-decomposition PNG of the tutorial 35_offline-load-balancing.ipynb
+Create the multiscale-quantised-decomposition PNG of the tutorial 35_offline-load-balancing.ipynb
 
 The script computes two offline decompositions of the tutorial's regular
-mesh along Peano's space-filling curve, the equidistant one and the quantised
-one, keeps the cells along the periodic boundary on tree 0, and draws them next
+mesh along Peano's space-filling curve, the equidistant one and the multiscale
+quantised one, keeps the cells along the periodic boundary on tree 0, and draws them next
 to each other. It does not build or run anything. Call it from anywhere:
 
      python3 tutorials/exahype2/illustrations/35_offline-load-balancing-quantised.py
@@ -47,12 +47,16 @@ def owner_of_cells(quantised):
     Owner of each fine grid cell after the offline decomposition
 
     @param quantised: Bool
-      Quantised instead of equidistant chunk sizes
+      Multiscale quantised instead of equidistant chunk sizes
     """
-    tree = RegularGridGenerator.RegularGridGenerator(max_level=3, dimensions=2, domain_offset=[0.0, 0.0], domain_size=[1.0, 1.0])
+    tree = RegularGridGenerator.RegularGridGenerator(
+        max_level=3, dimensions=2, domain_offset=[0.0, 0.0], domain_size=[1.0, 1.0]
+    )
     if quantised:
-        decomposition = Decomposition.quantised_splitting(
-            peano_tree=tree, number_of_subtrees=NumberOfSubtrees, dimension=2
+        decomposition = Decomposition.multiscale_quantised_splitting(
+            peano_tree=tree,
+            number_of_subtrees=NumberOfSubtrees,
+            periodic_BC=[True, True],
         )
     else:
         decomposition = Decomposition.equidistant_splitting(
@@ -69,7 +73,9 @@ def owner_of_cells(quantised):
 if __name__ == "__main__":
     figure, axes = plt.subplots(1, 2, figsize=(9.0, 5.2))
     plan_vs_run.draw(axes[0], owner_of_cells(False), "Equidistant decomposition")
-    plan_vs_run.draw(axes[1], owner_of_cells(True), "Quantised decomposition")
+    plan_vs_run.draw(
+        axes[1], owner_of_cells(True), "Multiscale quantised decomposition"
+    )
     plt.tight_layout()
     plt.savefig(QuantisedPicture, dpi=130, bbox_inches="tight")
     print("wrote {}".format(QuantisedPicture))

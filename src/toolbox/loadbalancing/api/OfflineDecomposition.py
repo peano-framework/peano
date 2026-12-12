@@ -1,6 +1,5 @@
 # This file is part of the ExaHyPE2 project. For conditions of distribution and
 # use, please see the copyright notice at www.peano-framework.org
-import numpy as np
 import sys, time, os
 import argparse
 
@@ -10,6 +9,7 @@ from toolbox.loadbalancing.api.input.RegularGridGenerator import *
 from toolbox.loadbalancing.api.input.CustomGridGenerator import *
 from toolbox.loadbalancing.api.visualize.TreeVisualizer import TreeVisualizer
 import toolbox.loadbalancing.api.strategies.SplitTrees as split_strategy
+from toolbox.loadbalancing.api.strategies.SplitPlan import extract_split_plan
 from toolbox.loadbalancing.api.strategies.Decomposition import equidistant_splitting
 
 
@@ -42,10 +42,6 @@ distribution across compute resources.
 -p, --plot              Generate visualisation plots
                         Outputs: PDF and PNG files showing tree structure
                         Default: No visualisation
-
--o, --output FILE       Output YAML file path
-                        Default: Automatic naming based on input type
-                        Example: "TreeStructure_l4_s3_split.yaml"
 
 ## Usage Examples
 
@@ -99,19 +95,22 @@ For integration with Peano workflows and theoretical background, see the load ba
 
 # This function will display split parameters to the console
 def display_hardcoded_split_parameters(peano_tree: Tree, title: str) -> None:
-    """
+    """!
     Extract and display hardcoded split parameters from a tree for Peano's Hardcoded load balancer.
     
-    Args:
-        peano_tree: Tree object with applied splits
-        title: Title to display before the parameters
+    ## Arguments:
+
+    @param peano_tree: Tree
+      Tree object with applied splits
+
+    @param title: str
+      Title to display before the parameters
     """
     if peano_tree._subtree_count <= 1:
         print("No splits to extract - tree has only one subtree")
         return
     
-    # Get the split parameters
-    splitting_trees, cell_counts, subtrees, bottom_up_flags = split_strategy.extract_split_instructions(peano_tree)
+    plan = extract_split_plan(peano_tree)
     
     print("\n" + title)
     print("-" * len(title))
@@ -121,16 +120,15 @@ def display_hardcoded_split_parameters(peano_tree: Tree, title: str) -> None:
     
     # Display parameters as C++ initializer lists for direct copy-paste into code
     print("Hardcoded Constructor Parameters:")
-    print(f"  splittingTrees = {{{', '.join(map(str, splitting_trees))}}}")
-    print(f"  numberOfCells = {{{', '.join(map(str, cell_counts))}}}")
-    print(f"  subTrees = {{{', '.join(map(str, subtrees))}}}")
+    print(f"  splittingTrees = {{{', '.join(str(split.parent) for split in plan)}}}")
+    print(f"  numberOfCells = {{{', '.join(str(split.number_of_cells) for split in plan)}}}")
+    print(f"  subTrees = {{{', '.join(str(split.target) for split in plan)}}}")
     print()
     
     # Display as individual tuples for better readability
     print("Individual Split Operations:")
-    for i in range(len(subtrees)):
-        mode = "bottom-up" if bottom_up_flags[i] else "top-down"
-        print(f"  split {i}: tree {splitting_trees[i]} → tree {subtrees[i]}; {cell_counts[i]} cells; {mode}")
+    for i, split in enumerate(plan):
+        print(f"  split {i}: tree {split.parent} → tree {split.target}; {split.number_of_cells} cells on level {split.level}")
     print()
 
 
@@ -144,9 +142,7 @@ def main():
     parser.add_argument("--domain-offset", dest="domain_offset",    type=float, nargs="+",                                          help="Lower left corner of the domain of a regular grid (-l), one value per dimension. Default: the origin")
     parser.add_argument("--domain-size",   dest="domain_size",      type=float, nargs="+",                                          help="Extent of the domain of a regular grid (-l) per axis. One value is used for all axes. Default: the unit domain")
     parser.add_argument("-s",   "--subtrees", 	dest="subtrees",      type=int,                                                   help="Total number of subtrees to create via splitting")
-    parser.add_argument("-o",   "--output",     dest="output_yaml",     type=str,                           default="output.yaml",  help="Output YAML file path for storing split results and tree structure")
-    parser.add_argument("-t",   "--traversal",  dest="traversal_mode",  type=str,   choices=["bfs", "bfs_finest_first", "dfs"], default="bfs_finest_first",          help="Stage I traversal mode for split_tree(): 'bfs', 'bfs_finest_first' (default) or 'dfs'")
-    parser.add_argument("--no-topology-update", dest="topology_update",             action="store_false",   default=True,           help="Disable topology preservation (skip non-leaf subtree propagation) during split_tree()")
+
 
     args = parser.parse_args()
 
@@ -154,7 +150,6 @@ def main():
 
     if args.yaml_path != None:
         name = "YAML-"+os.path.basename(args.yaml_path)
-        filename = args.yaml_path
         tree = CustomGridGenerator(name=name, yaml_file_path=args.yaml_path)
         # Auto-detect dimensions from loaded tree if not specified
         if args.grid_dimensions is None:
@@ -164,14 +159,12 @@ def main():
             print("Error: -d/--dimensions is required when using grid patch files")
             sys.exit(1)
         name = "Files-"+args.file_path
-        filename = args.file_path
         tree = GridPatchFileReader(name=name, file_path=args.file_path, dimensions=args.grid_dimensions)
     elif args.max_level > 0:
         if args.grid_dimensions is None:
             print("Error: -d/--dimensions is required when generating regular grids")
             sys.exit(1)
         name = "Regular-Grid-Generator"
-        filename="TreeStructure"
         domain_offset = args.domain_offset or [0.0]
         domain_size = args.domain_size or [1.0]
         if len(domain_offset) == 1:
@@ -279,8 +272,6 @@ def main():
         split_strategy.split_tree(
             tree,
             decomposition,
-            traversal=args.traversal_mode,
-            enable_propagate_bottom_up=args.topology_update,
         )
 
         split_end_time = time.time()
@@ -307,7 +298,6 @@ def main():
         # Replace path separators to create a safe filename
         split_yaml_filename = split_yaml_filename.replace('/', '_').replace('\\', '_')
 
-        # Use the generated filename instead of args.output_yaml
         split_strategy.generate_tree_yaml(tree, split_yaml_filename)
         print(f"Split tree YAML saved as {split_yaml_filename}")
 

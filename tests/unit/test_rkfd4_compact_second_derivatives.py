@@ -1,6 +1,7 @@
 """Compact second derivatives of auxiliary variables which are derivatives
 (@ref exahype2.api.rkfd4.CompactSecondDerivatives,
 src/exahype2/api/rkfd4/adrs/0003-compact-second-derivatives-of-auxiliary-derivatives.md)."""
+import itertools
 import os
 import types
 
@@ -125,12 +126,12 @@ def test_the_two_dimensional_kernel_ignores_the_third_axis():
 def _generated_kernel(solver, directory):
     peano_project = peano4.api.Project(["probe"], "probe", str(directory))
     solver.numerical_scheme.construct_output(
-        types.SimpleNamespace(periodic_BC=[True, True, True]),
+        types.SimpleNamespace(periodic_BC=[True, True, True], _dimensions=3),
         peano_project,
         peano4.api.taskgraph.Graph(),
     )
     with open(
-        os.path.join(peano_project.temporary_directory, "kernels", "Probe_fd4_3d.cpph")
+        os.path.join(peano_project.temporary_directory, "kernels", "Probe_fd4_3d.cpp")
     ) as file:
         return file.read()
 
@@ -157,10 +158,16 @@ def test_generated_kernel_writes_the_grid_cells_of_the_patch(tmp_path):
     )
     kernel = _generated_kernel(solver, tmp_path)
     overwrites = [
-        line
+        line.strip()
         for line in kernel.splitlines()
-        if line.strip().startswith("delta_x[i][") and "* (1.0 / 12.0)) * NC)" in line
+        if line.strip().startswith("delta_x[a][") and "* (1.0 / 12.0)) * 4)" in line
     ]
     assert len(overwrites) == 1
-    # Storage index l of delta_x is grid cell l: (l + ((- 2) + 2))
-    assert "(l + ((- 2) + 2))" in overwrites[0]
+    # Evaluate the index, such that the test does not depend on how DSLHyPE
+    # prints it. The patch has 4^3 grid cells with 6 entries each, e runs over
+    # du, which starts at entry 3, and d, c, b are the grid cell along x, y, z.
+    index = overwrites[0][len("delta_x[a][") : overwrites[0].index("] = ")]
+    for e, d, c, b in itertools.product(range(2), range(4), range(4), range(4)):
+        assert eval(index, {}, {"e": e, "d": d, "c": c, "b": b}) == (
+            (e + 3) + 6 * d + 24 * c + 96 * b
+        )

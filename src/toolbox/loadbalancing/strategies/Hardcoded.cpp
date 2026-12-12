@@ -8,6 +8,7 @@
 #include "tarch/multicore/Core.h"
 #include "toolbox/loadbalancing/loadbalancing.h"
 
+#include <cmath>
 #include <map>
 
 
@@ -17,116 +18,11 @@ tarch::logging::Log toolbox::loadbalancing::strategies::Hardcoded::_log(
 
 
 toolbox::loadbalancing::strategies::Hardcoded::Hardcoded(
-  std::initializer_list<int>                            splittingTrees,
-  std::initializer_list<int>                            numberOfCells,
-  std::initializer_list<int>                            destinationRanks,
-  std::initializer_list<peano4::SplitInstruction::Mode> modes,
-  std::initializer_list<double>                         maxMeshWidths
+  std::initializer_list<Split> splits
 ):
   AbstractLoadBalancing(nullptr, nullptr),
-  _hasKeptAndValidatedLocalSplits(false) {
-  assertionEquals3(
-    splittingTrees.size(),
-    numberOfCells.size(),
-    splittingTrees.size(),
-    numberOfCells.size(),
-    destinationRanks.size()
-  );
-  assertionEquals3(
-    destinationRanks.size(),
-    numberOfCells.size(),
-    splittingTrees.size(),
-    numberOfCells.size(),
-    destinationRanks.size()
-  );
-  assertionEquals3(
-    modes.size(),
-    numberOfCells.size(),
-    splittingTrees.size(),
-    numberOfCells.size(),
-    destinationRanks.size()
-  );
-
-  auto splittingTree   = splittingTrees.begin();
-  auto cells           = numberOfCells.begin();
-  auto destinationRank = destinationRanks.begin();
-  auto mode            = modes.begin();
-  auto width           = maxMeshWidths.begin();
-  assertion2(
-    maxMeshWidths.size() == 0 or maxMeshWidths.size() == splittingTrees.size(),
-    maxMeshWidths.size(),
-    splittingTrees.size()
-  );
-
-  while (splittingTree != splittingTrees.end()) {
-    _splits.push_back(Split(
-      *splittingTree,
-      *cells,
-      *destinationRank,
-      *mode,
-      maxMeshWidths.size() == 0 ? OnceMeshSetupFinishes : *width
-    ));
-    splittingTree++;
-    cells++;
-    destinationRank++;
-    mode++;
-    if (maxMeshWidths.size() > 0) {
-      width++;
-    }
-  }
-}
-
-
-toolbox::loadbalancing::strategies::Hardcoded::Hardcoded(
-  std::initializer_list<int>     splittingTrees,
-  std::initializer_list<int>     numberOfCells,
-  std::initializer_list<int>     destinationRanks,
-  peano4::SplitInstruction::Mode mode,
-  std::initializer_list<double>  maxMeshWidths
-):
-  AbstractLoadBalancing(nullptr, nullptr),
-  _hasKeptAndValidatedLocalSplits(false) {
-  assertionEquals3(
-    splittingTrees.size(),
-    numberOfCells.size(),
-    splittingTrees.size(),
-    numberOfCells.size(),
-    destinationRanks.size()
-  );
-  assertionEquals3(
-    destinationRanks.size(),
-    numberOfCells.size(),
-    splittingTrees.size(),
-    numberOfCells.size(),
-    destinationRanks.size()
-  );
-
-  auto splittingTree   = splittingTrees.begin();
-  auto cells           = numberOfCells.begin();
-  auto destinationRank = destinationRanks.begin();
-  auto width           = maxMeshWidths.begin();
-  assertion2(
-    maxMeshWidths.size() == 0 or maxMeshWidths.size() == splittingTrees.size(),
-    maxMeshWidths.size(),
-    splittingTrees.size()
-  );
-
-  while (splittingTree != splittingTrees.end()) {
-    _splits.push_back(Split(
-      *splittingTree,
-      *cells,
-      *destinationRank,
-      mode,
-      maxMeshWidths.size() == 0 ? OnceMeshSetupFinishes : *width
-    ));
-    splittingTree++;
-    cells++;
-    destinationRank++;
-    if (maxMeshWidths.size() > 0) {
-      width++;
-    }
-  }
-}
+  _splits(splits),
+  _hasKeptAndValidatedLocalSplits(false) {}
 
 
 void toolbox::loadbalancing::strategies::Hardcoded::Split::validateAndAmend() {
@@ -143,20 +39,6 @@ void toolbox::loadbalancing::strategies::Hardcoded::Split::validateAndAmend() {
     );
   }
 }
-
-
-toolbox::loadbalancing::strategies::Hardcoded::Split::Split(
-  int                            splittingTree_,
-  int                            numberOfCells_,
-  int                            destinationRank_,
-  peano4::SplitInstruction::Mode mode_,
-  double                         maxMeshWidth_
-):
-  splittingTree(splittingTree_),
-  numberOfCells(numberOfCells_),
-  destinationRank(destinationRank_),
-  mode(mode_),
-  maxMeshWidth(maxMeshWidth_) {}
 
 
 bool toolbox::loadbalancing::strategies::Hardcoded::Split::isMeshReady() const {
@@ -253,7 +135,7 @@ void toolbox::loadbalancing::strategies::Hardcoded::issueSplits() {
 
     if (not peano4::parallel::SpacetreeSet::getInstance().split(
           split.splittingTree,
-          peano4::SplitInstruction{split.numberOfCells, split.mode},
+          split.toSplitInstruction(),
           split.destinationRank
         )) {
       break;
@@ -344,6 +226,17 @@ void toolbox::loadbalancing::strategies::Hardcoded::finishMeshConstruction() {
 }
 
 
+peano4::SplitInstruction toolbox::loadbalancing::strategies::Hardcoded::Split::
+  toSplitInstruction() const {
+  peano4::SplitInstruction result{numberOfCells, mode};
+  if (not std::isnan(firstCell(0)) and not std::isnan(lastCell(0))) {
+    result.range = peano4::SplitInstruction::
+      CellRange{firstCell, lastCell, maxMeshWidth > 0.0 ? maxMeshWidth : 0.0};
+  }
+  return result;
+}
+
+
 std::string toolbox::loadbalancing::strategies::Hardcoded::Split::toString(
 ) const {
   std::ostringstream msg;
@@ -351,6 +244,7 @@ std::string toolbox::loadbalancing::strategies::Hardcoded::Split::toString(
     << "(splittingTree=" << splittingTree << ",numberOfCells=" << numberOfCells
     << ",destinationRank=" << destinationRank
     << ",mode=" << peano4::SplitInstruction::toString(mode)
-    << ",maxMeshWidth=" << maxMeshWidth << ")";
+    << ",maxMeshWidth=" << maxMeshWidth << ",firstCell=" << firstCell
+    << ",lastCell=" << lastCell << ")";
   return msg.str();
 }

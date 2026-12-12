@@ -4,11 +4,10 @@
 
 The splits which replay a bottom-up propagation, in the order in which Peano has to issue them
 
-See the ADR toolbox/loadbalancing/adrs/0003. extract_split_instructions() describes the splits of
-a colouring of the leaves only: Each tree is introduced at the level of its leaves, all trees are
-children of tree 0, and the splits fire once the mesh is complete. After the bottom-up propagation
+See the ADRs toolbox/loadbalancing/adrs/0003 and 0005. After the bottom-up propagation
 and the multiscale tree topology, a tree is introduced by few root cells on a coarse level, and its parent can be
-another tree than tree 0. This module extracts these splits (extract_split_plan()), and it numbers
+another tree than tree 0. This module extracts these splits (extract_split_plan()), it checks whether
+the trees form a tree (is_tree_topology()), and it numbers
 the trees such that tree t is the tth tree which Peano creates (renumber_in_issue_order()).
 
 """
@@ -19,7 +18,12 @@ import numpy as np
 
 from ..Tree import Tree
 from . import TreeArrays
-from .SFC import Cartesian_to_Peano_2d, Cartesian_to_Peano_3d
+from .SFC import (
+    Cartesian_to_Peano_2d,
+    Cartesian_to_Peano_3d,
+    Peano_to_Cartesian_2d,
+    Peano_to_Cartesian_3d,
+)
 
 
 @dataclass
@@ -27,8 +31,10 @@ class Split:
     """!
     One split of the Hardcoded load balancing
 
-    @param parent: int
-      Tree which hands over the cells.
+    @param parents: [int]
+      All trees below whose cells the new tree has roots. The parent of the coarsest roots,
+      i.e. of the one which owns the first cells of the tree, comes first, the others follow in
+      ascending order. In a tree topology (is_tree_topology()), there is one parent only.
 
     @param target: int
       New tree.
@@ -47,14 +53,28 @@ class Split:
     @param first_position: int
       Position of the first root along the Peano curve, i.e. the index of its first leaf among the
       finest cells of the tree arrays (see curve_order_violations()).
+
+    @param first_cell: tuple
+      Index within the tree arrays of the first cell of level `level` which the split hands over,
+      in the order of the non-inverted Peano curve.
+
+    @param last_cell: tuple
+      Index of the last such cell, see first_cell.
     """
 
-    parent: int
+    parents: list[int]
     target: int
     level: int
     number_of_cells: int
     roots_per_level: dict
     first_position: int = 0
+    first_cell: tuple = ()
+    last_cell: tuple = ()
+
+    @property
+    def parent(self) -> int:
+        """! Tree which hands over the cells, i.e. the first entry of parents"""
+        return self.parents[0]
 
 
 def _root_cells(peano_tree: Tree, weights, colours):
@@ -63,11 +83,12 @@ def _root_cells(peano_tree: Tree, weights, colours):
 
     @return (dict, dict)
       Tree number to a dict of level to the pair (number of roots, set of parent colours), and
-      tree number to the position of its first root along the Peano curve.
+      tree number to the pair (first, last) of positions along the Peano curve which its roots
+      cover, counted in cells of the finest level of the tree arrays.
       Cells of level 0 have no parent: They are introduced by tree 0.
     """
     roots = {}
-    first_positions = {}
+    positions = {}
     to_peano = (
         Cartesian_to_Peano_2d if peano_tree._dimension == 2 else Cartesian_to_Peano_3d
     )
@@ -89,13 +110,14 @@ def _root_cells(peano_tree: Tree, weights, colours):
             count, parents = per_level.setdefault(level, [0, set()])
             per_level[level][0] = count + 1
             parents.add(int(parent_colours[index]))
-            position = to_peano(index, 3 ** (level + 1)) * 3 ** (
+            cells_below = 3 ** (
                 peano_tree._dimension * (peano_tree._max_level - 1 - level)
             )
-            first_positions[target] = min(
-                first_positions.get(target, position), position
-            )
-    return roots, first_positions
+            first = to_peano(index, 3 ** (level + 1)) * cells_below
+            last = first + cells_below - 1
+            previous = positions.get(target, (first, last))
+            positions[target] = (min(previous[0], first), max(previous[1], last))
+    return roots, positions
 
 
 def extract_split_plan(peano_tree: Tree) -> list[Split]:
@@ -109,10 +131,11 @@ def extract_split_plan(peano_tree: Tree) -> list[Split]:
     3^(d (finest-level - level of the root)) cells.
 
     The splits come in the order in which Peano has to issue them: coarse levels first, and
-    trees with a smaller number first on one level. A parent therefore always forks before its
-    children, as the roots of the children lie below the roots of the parent. They only name the
-    parent of the roots. A tree whose roots have different parents is
-    reported with the parent of the finest roots.
+    parents before their children on one level, trees with a smaller number first
+    otherwise. A parent therefore forks before its children: the roots of the children lie below
+    roots of the parent. A tree whose roots have different parents is
+    reported with all of them (Split.parents). The order of the splits and the Hardcoded
+    load balancing consider the first one only, i.e. such a plan cannot be replayed.
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
       Tree with the colouring.
@@ -121,31 +144,97 @@ def extract_split_plan(peano_tree: Tree) -> list[Split]:
         return []
 
     weights, colours = TreeArrays.read_arrays(peano_tree)
-    roots, first_positions = _root_cells(peano_tree, weights, colours)
+    return split_plan_of_colouring(peano_tree, weights, colours)
+
+
+def split_plan_of_colouring(peano_tree: Tree, weights, colours) -> list[Split]:
+    """!
+    The splits of colour arrays, see extract_split_plan()
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree (only its dimension and depth are used).
+
+    @param weights: [numpy array]
+      As returned by TreeArrays.read_arrays().
+
+    @param colours: [numpy array]
+      Colouring to evaluate, which may differ from the one stored in the tree.
+    """
+    roots, positions = _root_cells(peano_tree, weights, colours)
     dimension = peano_tree._dimension
+    to_cartesian = Peano_to_Cartesian_2d if dimension == 2 else Peano_to_Cartesian_3d
 
     result = []
     for target, per_level in roots.items():
         finest = max(per_level)
-        parents = per_level[finest][1]
+        first_parent = min(per_level[min(per_level)][1])
+        all_parents = set().union(*[parents for _, parents in per_level.values()])
         number_of_cells = sum(
             count * 3 ** (dimension * (finest - level))
             for level, (count, _) in per_level.items()
         )
+        # The curve is hierarchical, i.e. a coarser cell covers a contiguous range of positions
+        cells_below = 3 ** (dimension * (peano_tree._max_level - 1 - finest))
+        first_cell, last_cell = [
+            to_cartesian(position // cells_below, 3 ** (finest + 1))
+            for position in positions[target]
+        ]
         result.append(
             Split(
-                parent=min(parents),
+                parents=[first_parent] + sorted(all_parents - {first_parent}),
                 target=target,
                 level=finest,
                 number_of_cells=number_of_cells,
                 roots_per_level={
                     level: count for level, (count, _) in per_level.items()
                 },
-                first_position=first_positions[target],
+                first_position=positions[target][0],
+                first_cell=first_cell,
+                last_cell=last_cell,
             )
         )
-    result.sort(key=lambda split: (split.level, split.target))
+    parent_of = {split.target: split.parent for split in result}
+
+    def depth(tree):
+        seen = set()
+        while tree in parent_of and tree not in seen:
+            seen.add(tree)
+            tree = parent_of[tree]
+        return len(seen)
+
+    result.sort(key=lambda split: (split.level, depth(split.target), split.target))
     return result
+
+
+def is_tree_topology(plan: list[Split]) -> bool:
+    """!
+    Do the trees of a plan form a tree?
+
+    A split of the Hardcoded load balancing takes the cells of a new tree from one parent, i.e. a
+    plan in which a tree has two parents cannot be replayed. Passes which change the colouring
+    can use this routine to veto a change.
+
+    ## Arguments:
+
+    @param plan: [Split]
+      Splits as returned by extract_split_plan() or split_plan_of_colouring().
+
+    ## Returns:
+
+    True if each tree has exactly one parent, i.e. all of its roots lie below cells of one and
+    the same tree, and if the parents of each tree lead to tree 0.
+    """
+    if any(len(split.parents) != 1 for split in plan):
+        return False
+    parent_of = {split.target: split.parent for split in plan}
+    for tree in parent_of:
+        seen = set()
+        while tree in parent_of:
+            if tree in seen:
+                return False
+            seen.add(tree)
+            tree = parent_of[tree]
+    return True
 
 
 def renumber_in_issue_order(peano_tree: Tree) -> dict[int, int]:
