@@ -280,9 +280,10 @@ def _tree_from_size_groups(name, dimensions, size_groups, domain_offset_argument
 
 	Tree: Tree object with complete spatial structure and subtree assignments
 	"""
-	total_level=-1
-	for size_group in size_groups:
-		total_level=max(total_level, len(size_group.keys()))
+	# One distinct size per level, so the finest level is the number of distinct
+	# sizes over all trees. With one file per tree (spread-out), no single tree
+	# has to hold cells of every level, so the maximum over the trees is too small.
+	total_level=len(set(size for size_group in size_groups for size in size_group.keys()))
 
 	patch_number_for_each_level = defaultdict(list)
 	subtree_NO=0
