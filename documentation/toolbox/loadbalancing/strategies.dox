@@ -53,6 +53,7 @@ are optional, i.e. you pick what you need. All steps live in `src/toolbox/loadba
 | Input | `input.CustomGridGenerator.CustomGridGenerator()` | Reads a tree from a YAML file which `strategies.SplitTrees.generate_tree_yaml()` has written. | @ref offline_lb_input |
 | Sizes | `strategies.Decomposition.equidistant_splitting()` | Every tree gets the same number of leaves (up to one). | @ref offline_lb_sizes |
 | Sizes | *`strategies.Decomposition.quantised_splitting()`* | Pass 1 of ADR 0003: equidistant cuts move onto multiples of @f$ 3^{kd} @f$ leaves, the largest @f$ k @f$ first, within a tolerance of the optimum. | @ref offline_lb_sizes |
+| Sizes | *`strategies.Decomposition.multiscale_quantised_splitting()`* | Equidistant cuts move to the edges of coarse cells, the coarsest level first, within a tolerance of the optimum, such that fewer trees share a cell (ADR 0007). | @ref offline_lb_sizes |
 | Leaves | `strategies.SplitTrees.split_tree()` | Hands the leaves out to the trees depth-first along Peano's space-filling curve. | @ref offline_lb_leaves |
 | Hierarchy | *`split_tree(..., enable_optimize_hierarchy=True)`* | Lifts mixed parents to their dominant tree to lower the number of splits. Predates the passes below. | -- |
 | Roots | `split_tree()`, `strategies.BottomUpPropagation.bottom_up_propagation()` | Pass 2, always on (ADR 0005): hands inner cells to the tree of their leaves. Trees fork as early as the mesh allows. | @ref offline_lb_bottom_up |
@@ -127,6 +128,13 @@ chunks next to the cut stay within the tolerance `maximum_imbalance`. A moved cu
 such a multiple is a face of a coarser cell, i.e. the later passes can hand cells over instead of single leaves. Behind
 a refined region of an adaptive mesh, it is not, as the routine counts leaves. With a tolerance of zero, the result is
 the equidistant decomposition.
+
+`Decomposition.multiscale_quantised_splitting()` works on the cells of the spacetree and hence on adaptive meshes,
+too (ADR 0007). It starts with the equidistant cuts. Each leaf is marked with its tree, and each cell carries the
+markers of its children. It then runs through the levels top down: in a cell with two or more markers, the cuts
+inside the cell move onto its edges if this leaves fewer markers and all chunks next to the moved cuts stay within
+`maximum_imbalance` of the optimum. A cell can lose at most the tree in front of its first cut and the tree behind
+its last one.
 
 @image html offline-lb-sizes.png
 

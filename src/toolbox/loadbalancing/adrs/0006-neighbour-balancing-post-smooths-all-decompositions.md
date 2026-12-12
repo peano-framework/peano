@@ -36,7 +36,8 @@ A cut is fixed, in this pass and in the alignment below, if the leaves left and 
 levels and so have most leaves of the two trees next to it (`LeavesAlongSFC.ends_on_transitions()`).
 `distribute_leaves_along_sfc()` identifies these cuts before it runs the passes, i.e. only cuts which are on
 a transition from the start count. A cut which a move puts onto a transition can move again.
-`multiscale_quantised_splitting()` applies the same rule to the cuts which it has moved onto a change of level.
+`multiscale_quantised_splitting()` applied the same rule to the cuts which it had moved onto a change of level;
+since ADR 0007, it fixes the cuts which it moves out of coarse cells.
 
 Failed first rule: every change of level is a transition. The curve leaves a refined region for a few coarse
 cells and comes back. In the single black hole (one level of AMR, eight trees, multiscale quantised

@@ -442,28 +442,63 @@ def test_chain_hardcoded_string_names_the_heads_as_parents():
 # Multiscale quantised splitting
 
 
-def test_cuts_move_onto_a_transition_within_the_window():
-    cuts, fixed = Decomposition._cuts_onto_transitions(
-        [0, 100, 200, 300], [90, 160, 205], 80, 120, 0
-    )
-    # Chunks 1 and 2 span a transition
-    assert cuts == [0, 90, 205, 300]
-    assert fixed == [1, 2]
-    # A narrow window rejects the first move
-    cuts, fixed = Decomposition._cuts_onto_transitions(
-        [0, 100, 200, 300], [90, 160, 205], 95, 105, 0
-    )
-    assert cuts == [0, 100, 205, 300]
-    assert fixed == [2]
+def test_markers_of_a_cell():
+    cuts = [0, 100, 200, 300]
+    # The chunks belong to the trees 1, 2 and 0
+    assert Decomposition._markers(cuts, 0, 100, False) == {1}
+    assert Decomposition._markers(cuts, 90, 210, False) == {1, 2, 0}
+    assert Decomposition._markers(cuts, 110, 190, True) == {2, 0}
 
 
-def test_cuts_prefer_the_boundary_of_a_long_stretch_over_a_closer_gap():
-    # 98 to 100 is a small gap, while 85 ends a long stretch
-    cuts, fixed = Decomposition._cuts_onto_transitions(
-        [0, 100, 200], [85, 98, 100, 130], 80, 120, 0
+def move(cells, lower, upper, cuts=(0, 100, 200, 300)):
+    return Decomposition._move_cuts_out_of_cells(
+        list(cuts), cells, lower, upper, 100, 0
     )
-    assert cuts == [0, 85, 200]
-    assert fixed == [1]
+
+
+def test_cuts_leave_a_cell_within_the_window():
+    cell = [(0, 90, 210, False)]
+    # Both cuts can move to the edges, and one tree remains
+    assert move(cell, 80, 120) == ([0, 90, 210, 300], [1, 2])
+    # Only one of them can move, i.e. from three trees to two
+    cuts, moved = move(cell, 85, 115)
+    assert len(moved) == 1
+    assert len(Decomposition._markers(cuts, 90, 210, False)) == 2
+    # Neither of them can move
+    assert move(cell, 95, 105) == ([0, 100, 200, 300], [])
+
+
+def test_cuts_move_out_of_coarse_cells_first_and_stay_there():
+    cells = [(0, 90, 300, False), (1, 90, 130, False)]
+    # The cut at 100 leaves the coarse cell and hence its child, too
+    assert move(cells, 80, 120, cuts=(0, 100, 200, 300)) == ([0, 90, 200, 300], [1])
+
+
+def test_cell_intervals_of_a_regular_tree():
+    tree = regular_tree(2, 3)
+    weights, colours = TreeArrays.read_arrays(tree)
+    sequence, _, _ = LeavesAlongSFC.leaves_along_curve(tree, weights, colours)
+    cells = Decomposition._cell_intervals(weights, sequence, colours)
+    for level, size in enumerate([81, 9, 1]):
+        assert [(start, end) for l, start, end, _ in cells if l == level] == [
+            (i * size, (i + 1) * size) for i in range(729 // size)
+        ]
+
+
+def shared_cells(tree, chunks):
+    """Number of (tree, cell) pairs beyond the first tree of each cell, per level"""
+    weights, colours = TreeArrays.read_arrays(tree)
+    sequence, _, elsewhere = LeavesAlongSFC.leaves_along_curve(tree, weights, colours)
+    cuts = [0]
+    for size in chunks[1:]:
+        cuts.append(cuts[-1] + size)
+    cuts.append(len(sequence))
+    result = [0] * tree._max_level
+    for level, start, end, flag in Decomposition._cell_intervals(
+        weights, sequence, colours
+    ):
+        result[level] += len(Decomposition._markers(cuts, start, end, flag)) - 1
+    return result
 
 
 def test_multiscale_quantised_splitting_on_an_adaptive_mesh():
@@ -478,14 +513,12 @@ def test_multiscale_quantised_splitting_on_an_adaptive_mesh():
     leaves = 300 * 9 + 429
     assert tree.number_of_leaves == leaves
 
-    # The transition at 2700 is next to the last of the equidistant cuts (3 x 782 = 2346)
+    equidistant = Decomposition.equidistant_splitting(tree, number_of_subtrees=4)
     chunks = Decomposition.multiscale_quantised_splitting(
         tree, number_of_subtrees=4, maximum_imbalance=0.5
     )
-    # The transition, and the cuts which the quantisation moves onto multiples of 9
-    assert chunks.fixed_ends == [729, 1782, 2700]
     assert sum(chunks) == leaves
-    assert max(chunks) <= leaves / 4 * 1.5
+    assert all(0.5 * leaves / 4 <= chunk <= 1.5 * leaves / 4 for chunk in chunks)
+    assert shared_cells(tree, chunks) < shared_cells(tree, equidistant)
     SplitTrees.split_tree(tree, decomposition=chunks, multiscale_tree_topology=True)
-    # Tree 0 owns the tail of the curve, i.e. the coarse region behind the fixed cut
-    assert leaves_per_tree(tree)[0] == 429
+    assert leaves_per_tree(tree) == list(chunks)
