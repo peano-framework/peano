@@ -107,8 +107,9 @@ def extract_split_plan(peano_tree: Tree) -> list[Split]:
     3^(d (finest-level - level of the root)) cells.
 
     The splits come in the order in which Peano has to issue them: coarse levels first, and
-    trees with a smaller number first on one level. A parent therefore always forks before its
-    children, as the roots of the children lie below the roots of the parent. They only name the
+    parents before their children on one level, trees with a smaller number first
+    otherwise. A parent therefore forks before its children: the roots of the children lie below
+    roots of the parent. They only name the
     parent of the roots. A tree whose roots have different parents is
     reported with the parent of its coarsest roots, i.e. the one which owns the first cells
     of the tree.
@@ -159,7 +160,16 @@ def split_plan_of_colouring(peano_tree: Tree, weights, colours) -> list[Split]:
                 first_position=first_positions[target],
             )
         )
-    result.sort(key=lambda split: (split.level, split.target))
+    parent_of = {split.target: split.parent for split in result}
+
+    def depth(tree):
+        seen = set()
+        while tree in parent_of and tree not in seen:
+            seen.add(tree)
+            tree = parent_of[tree]
+        return len(seen)
+
+    result.sort(key=lambda split: (split.level, depth(split.target), split.target))
     return result
 
 

@@ -333,8 +333,11 @@ def test_mixed_cells_without_tree_zero_get_a_parent_among_their_trees():
     SplitTrees.split_tree(tree, decomposition=sizes, multiscale_tree_topology=True)
     plan = SplitPlan.extract_split_plan(tree)
     assert SplitPlan.topology_depth(plan) == 2
-    # Trees with coarse roots below tree 0 are children of tree 0 even if finer roots lie in an adopted cell
-    assert sum(1 for split in plan if split.parent != 0) == 6
+    assert sum(1 for split in plan if split.parent != 0) == 3
+    # The trees form a tree: no tree has roots below two different trees
+    roots, _ = SplitPlan._root_cells(tree, *TreeArrays.read_arrays(tree))
+    for per_level in roots.values():
+        assert len(set().union(*[parents for _, parents in per_level.values()])) == 1
     assert all(split.parent < split.target for split in plan)
     assert SplitPlan.curve_order_violations(tree) == []
     assert sorted(leaves_per_tree(tree)) == sorted(sizes)  # leaves do not move

@@ -174,18 +174,22 @@ cells, and a cell with the leaves of two trees (e.g. 4 and 5 in the single black
 stays with tree 0, which then forks both. `MultiscaleTreeTopology.adopt_mixed_cells()`, run after the chains,
 goes from the finest to the coarsest level. In each cell which still has colour 0 and holds leaves of at least
 two trees but not of tree 0, the tree with most leaves in the cell (smaller number on a tie) becomes its head, and the
-other trees fork from it. A cell with leaves of tree 0 stays: tree 0 is the parent already. A tree which would
-become its own ancestor is not picked.
+other trees fork from it. A cell with leaves of tree 0 stays: tree 0 is the parent already.
 
-- A tree with roots below several parents is reported with the parent of its coarsest roots
-  (`extract_split_plan()`; before 2026-12-11, of its finest roots, which made trees with coarse roots below tree 0
-  children of the heads of adopted cells). The roots elsewhere are not moved.
+- The trees have to form a tree: a head is vetoed if, with its colour in the cell, one tree has roots below two
+  different trees or becomes its own ancestor. The next tree of the cell is tried; if all are vetoed, the cell stays with
+  tree 0. A first version only rejected cycles. A tree with cells inside and outside of an adopted cell then got two
+  parents, which `extract_split_plan()` (parent of the coarsest roots, before 2026-12-11 of the finest ones) hid from
+  the plan and from the picture (2026-12-12).
+- The check is per cell, from fine to coarse. It can veto adoptions which would only be valid together and do not share
+  an ancestor candidate.
 - The head of an adopted coarse cell forks on that level, before its siblings which fork on finer levels. If its cells lie
   later along the curve than theirs, `SplitPlan.curve_order_violations()` reports the plan: the offline plan is then right
   in the number of cells, but not in their position. Single black hole AMR 1 (8 trees) is such a case. A first version
   dropped adoptions which cause this, and with it the topology below; it was removed. Open.
-- Single black hole AMR 1, `test.py`, 8 trees: the topology changes from eight children of tree 0 to one
-  where a single tree (5) is a child of the head 1 and all others stay children of tree 0. The pass is on by default and off with `multiscale_tree_topology(adopt_cells=False)`.
+- Single black hole AMR 1, 8 trees, multiscale quantised: the central cell of level 0 is vetoed, as trees 4 and 6 of
+  the picture have cells outside of it too. The pass is on by default and off with
+  `multiscale_tree_topology(adopt_cells=False)`.
 
 ## Open
 

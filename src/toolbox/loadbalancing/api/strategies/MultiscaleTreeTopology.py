@@ -28,7 +28,6 @@ import numpy as np
 from ..Tree import Tree
 from . import TreeArrays
 from .BottomUpPropagation import bottom_up_propagation
-from .SplitPlan import _root_cells
 
 
 @dataclass
@@ -107,23 +106,52 @@ def _trees_below(level: int, coordinates, leaf_mask, colours) -> dict:
     return result
 
 
-def _parents(peano_tree: Tree, weights, colours) -> dict:
-    """! Parent of each tree: the one of its coarsest roots, as extract_split_plan() reports it"""
-    roots, _ = _root_cells(peano_tree, weights, colours)
-    return {
-        tree: min(per_level[min(per_level)][1]) for tree, per_level in roots.items()
-    }
+def _is_tree_topology(weights, colours) -> bool:
+    """!
+    Do the trees of a colouring form a tree?
 
+    ## Arguments:
 
-def _is_below(parents: dict, tree: int, ancestor: int) -> bool:
-    """! Is ancestor on the path from tree up to tree 0?"""
-    seen = set()
-    while tree in parents and tree not in seen:
-        seen.add(tree)
-        tree = parents[tree]
-        if tree == ancestor:
-            return True
-    return False
+    @param weights: [numpy.ndarray]
+      As returned by TreeArrays.read_arrays().
+
+    @param colours: [numpy.ndarray]
+      Colouring to check, as returned by TreeArrays.read_arrays().
+
+    ## Returns:
+
+    True if all roots of each tree (cells whose parent has another colour) have parents of one
+    and the same colour, i.e. each tree has exactly one parent tree, and if the parents of each
+    tree lead to tree 0.
+    """
+    parents: dict[int, int] = {}
+    for level in range(1, len(weights)):
+        parent_colours = colours[level - 1]
+        for axis in range(parent_colours.ndim):
+            parent_colours = np.repeat(parent_colours, 3, axis=axis)
+        root = (
+            (weights[level] == 1)
+            & (colours[level] != parent_colours)
+            & (colours[level] > 0)
+        )
+        pairs = np.unique(
+            np.stack([colours[level][root], parent_colours[root]], axis=1), axis=0
+        )
+        for tree, parent in pairs.tolist():
+            if parents.setdefault(tree, parent) != parent:
+                return False
+    # The roots on level 0 are children of tree 0
+    for tree in np.unique(colours[0][(weights[0] == 1) & (colours[0] > 0)]).tolist():
+        if parents.setdefault(tree, 0) != 0:
+            return False
+    for tree in parents:
+        seen = set()
+        while tree != 0:
+            if tree in seen:
+                return False
+            seen.add(tree)
+            tree = parents.get(tree, 0)
+    return True
 
 
 def adopt_mixed_cells(peano_tree: Tree) -> int:
@@ -135,26 +163,31 @@ def adopt_mixed_cells(peano_tree: Tree) -> int:
     One of them can own the cell, and the roots of the others then lie below a cell of this tree.
     The routine runs from the finest to the coarsest level. In a cell which still has colour 0
     and holds leaves of at least two trees but none of tree 0, it picks the tree with most leaves
-    in the cell (the smaller number wins a tie) as head and colours the cell with it.
-    A tree which would become its own ancestor
-    cannot be the head. The head of a coarse cell forks before the siblings which fork on finer levels, even if its cells lie
-    later along the curve: SplitPlan.curve_order_violations() then reports the plan (see ADR 0003). Cells which hold leaves of tree 0 stay with tree 0, which is
-    the parent already. The other mixed cells below an adopted cell go to the head too.
+    in the cell (the smaller number wins a tie) as head and colours the cell with it. The other mixed
+    cells below an adopted cell go to the head, too.
 
-    A tree with roots below different parents is reported with the parent of its coarsest roots
-    (extract_split_plan()). The pass does not move the other roots.
+    The trees have to form a tree afterwards (_is_tree_topology()). A head is vetoed if, with its
+    colour in this cell, a tree has roots below two different trees, e.g. because it has cells
+    both inside and outside of the cell, or becomes its own ancestor. The routine then tries the
+    next tree of the cell. If all are vetoed, the cell stays with tree 0.
+
+    The head of a coarse cell forks before the siblings which fork on finer levels, even if its cells
+    lie later along the curve: SplitPlan.curve_order_violations() then reports the plan (see ADR 0003).
+    Cells which hold leaves of tree 0 stay with tree 0, which is the parent already.
+
+    ## Arguments:
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
       Tree after the bottom-up propagation (modified in place).
 
-    @return int
-      Number of cells which have been given to a tree.
+    ## Returns:
+
+    Number of cells which have been given to a tree.
     """
     weights, colours = TreeArrays.read_arrays(peano_tree)
     leaf_mask = TreeArrays.leaf_masks(weights)
     adopted = 0
     for level in range(len(weights) - 1, -1, -1):
-        parents = _parents(peano_tree, weights, colours)
         candidates = weights[level] == 1
         candidates &= ~leaf_mask[level]
         candidates &= colours[level] == 0
@@ -164,23 +197,20 @@ def adopt_mixed_cells(peano_tree: Tree) -> int:
             if len(leaves) < 2 or 0 in leaves:
                 continue
             for head in sorted(leaves, key=lambda tree: (-leaves[tree], tree)):
-                if any(
-                    _is_below(parents, head, other) for other in leaves if other != head
-                ):
-                    continue
-                colours[level][index] = head
+                proposal = [colour.copy() for colour in colours]
+                proposal[level][index] = head
                 for finer in range(level + 1, len(weights)):
                     width = 3 ** (finer - level)
                     block = tuple(slice(c * width, (c + 1) * width) for c in index)
                     inner = (
                         (weights[finer][block] == 1)
                         & ~leaf_mask[finer][block]
-                        & (colours[finer][block] == 0)
+                        & (proposal[finer][block] == 0)
                     )
-                    colours[finer][block][inner] = head
-                for other in leaves:
-                    if other != head:
-                        parents[other] = head
+                    proposal[finer][block][inner] = head
+                if not _is_tree_topology(weights, proposal):
+                    continue
+                colours = proposal
                 adopted += 1
                 break
     if adopted > 0:
