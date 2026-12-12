@@ -8,6 +8,7 @@
 #include "tarch/multicore/Core.h"
 #include "toolbox/loadbalancing/loadbalancing.h"
 
+#include <cmath>
 #include <map>
 
 
@@ -134,7 +135,7 @@ void toolbox::loadbalancing::strategies::Hardcoded::issueSplits() {
 
     if (not peano4::parallel::SpacetreeSet::getInstance().split(
           split.splittingTree,
-          peano4::SplitInstruction{split.numberOfCells, split.mode},
+          split.toSplitInstruction(),
           split.destinationRank
         )) {
       break;
@@ -222,6 +223,17 @@ void toolbox::loadbalancing::strategies::Hardcoded::finishMeshConstruction() {
     << "Check that the mesh file matches domain size, volume size, patch size and AMR levels of the run.";
   logError("finishMeshConstruction()", msg.str());
   tarch::mpi::Rank::abort(-1);
+}
+
+
+peano4::SplitInstruction toolbox::loadbalancing::strategies::Hardcoded::Split::
+  toSplitInstruction() const {
+  peano4::SplitInstruction result{numberOfCells, mode};
+  if (not std::isnan(firstCell(0)) and not std::isnan(lastCell(0))) {
+    result.range = peano4::SplitInstruction::
+      CellRange{firstCell, lastCell, maxMeshWidth > 0.0 ? maxMeshWidth : 0.0};
+  }
+  return result;
 }
 
 

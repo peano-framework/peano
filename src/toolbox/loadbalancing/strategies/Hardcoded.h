@@ -44,7 +44,8 @@ namespace toolbox {
  * > on rank destinationRank, and it uses mode to select these cells.
  *
  * Each split is one instance of Split. It can name the first and last cell of
- * the new tree, too, which the strategy does not use so far.
+ * the new tree, too. Peano then only hands over cells between these two along
+ * its space-filling curve.
  *
  * The strategy does not say when a split happens. It hands out the splits
  * in the order given, and it hands out the @f$ k @f$ th split as soon as
@@ -85,8 +86,9 @@ namespace toolbox {
  *
  * Peano inverts its traversal in every other mesh sweep, i.e. a split which
  * goes out in an inverted sweep picks its cells from the other end of the
- * space-filling curve. We do not care about this inversion. The new tree
- * still gets the requested number of cells.
+ * space-filling curve. The new tree still gets the requested number of cells.
+ * If a split names its first and last cell, the inversion does not matter:
+ * The cells are the same in either direction.
  *
  * Splits therefore fire in the first mesh sweep in which the mesh does not
  * change anymore. If an adaptive mesh keeps refining throughout the
@@ -253,15 +255,20 @@ public:
      * First and last refer to the Peano space-filling curve as a non-inverted
      * traversal runs through it, among the cells which the split hands over,
      * i.e. the cells of the new tree on the level of the split at the time of
-     * the split. Peano inverts its traversal every other sweep, so the cell
-     * which Peano assigns first can be lastCell.
+     * the split. Peano inverts its traversal every other sweep, so first and
+     * last can be inverted: The cell which Peano assigns first can be
+     * lastCell. peano4::SplitInstruction::CellRange therefore treats the two
+     * as unordered ends.
      *
      * A number of cells alone does not say which cells the new tree gets: That
      * depends on the direction of the traversal in which the split happens to
      * fire. The two cells pin down the partition of the plan. We pass their
      * centres, as the C++ side knows nothing about the arrays of the plan.
      *
-     * The strategy does not use this information so far.
+     * If both cells are set, they go into the split instruction. maxMeshWidth
+     * then also says on which level the two cells are: the coarsest level
+     * whose mesh width does not exceed it. Without a maxMeshWidth, the cells
+     * have to be given on the finest level of the mesh.
      */
     tarch::la::Vector<Dimensions, double> firstCell{UnknownCell};
 
@@ -284,6 +291,13 @@ public:
      * which does not exist on this rank is not ready.
      */
     bool isMeshReady() const;
+
+    /**
+     * Instruction which we hand over to Peano
+     *
+     * It has a range if and only if the split names both of its cells.
+     */
+    peano4::SplitInstruction toSplitInstruction() const;
 
     std::string toString() const;
 

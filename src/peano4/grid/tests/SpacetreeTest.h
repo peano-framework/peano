@@ -49,6 +49,17 @@ PreviousTreeSweep=0,isAntecessorOfRefinedVertexInCurrentTreeSweep=0,numberOfAdja
      */
     void testGetAdjacentDomainIds();
 
+    /**
+     * Splits can be restricted to a range of the Peano curve
+     *
+     * We order all cells of the second level of a unit domain through
+     * Spacetree::compareAlongCurve(). The result has to be a Peano curve,
+     * i.e. consecutive cells share a face. We then check that
+     * Spacetree::isCellWithinRange() yields the same cells if the two ends of
+     * the range are swapped and if the traversal is inverted.
+     */
+    void testRangesAlongCurve();
+
   public:
     SpacetreeTest();
     virtual void run() override;
