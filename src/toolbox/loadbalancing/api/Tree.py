@@ -208,7 +208,9 @@ Split pattern:	"""
 		#actual read in
 		for i in range(self._subtree_count):
 			for level in range(self._max_level):
-				self.read_in_level_array(input_tree_arrays[i][level], i, level)
+				# A tree without any cell of this level has no array for it
+				if input_tree_arrays[i][level] is not None:
+					self.read_in_level_array(input_tree_arrays[i][level], i, level)
 
 		self.update_split_pattern()
 
