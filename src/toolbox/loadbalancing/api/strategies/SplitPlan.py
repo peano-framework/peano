@@ -6,7 +6,8 @@ The splits which replay a bottom-up propagation, in the order in which Peano has
 
 See the ADRs toolbox/loadbalancing/adrs/0003 and 0005. After the bottom-up propagation
 and the multiscale tree topology, a tree is introduced by few root cells on a coarse level, and its parent can be
-another tree than tree 0. This module extracts these splits (extract_split_plan()), and it numbers
+another tree than tree 0. This module extracts these splits (extract_split_plan()), it checks whether
+the trees form a tree (is_tree_topology()), and it numbers
 the trees such that tree t is the tth tree which Peano creates (renumber_in_issue_order()).
 
 """
@@ -25,8 +26,10 @@ class Split:
     """!
     One split of the Hardcoded load balancing
 
-    @param parent: int
-      Tree which hands over the cells.
+    @param parents: [int]
+      All trees below whose cells the new tree has roots. The parent of the coarsest roots,
+      i.e. of the one which owns the first cells of the tree, comes first, the others follow in
+      ascending order. In a tree topology (is_tree_topology()), there is one parent only.
 
     @param target: int
       New tree.
@@ -47,12 +50,17 @@ class Split:
       finest cells of the tree arrays (see curve_order_violations()).
     """
 
-    parent: int
+    parents: list[int]
     target: int
     level: int
     number_of_cells: int
     roots_per_level: dict
     first_position: int = 0
+
+    @property
+    def parent(self) -> int:
+        """! Tree which hands over the cells, i.e. the first entry of parents"""
+        return self.parents[0]
 
 
 def _root_cells(peano_tree: Tree, weights, colours):
@@ -109,10 +117,9 @@ def extract_split_plan(peano_tree: Tree) -> list[Split]:
     The splits come in the order in which Peano has to issue them: coarse levels first, and
     parents before their children on one level, trees with a smaller number first
     otherwise. A parent therefore forks before its children: the roots of the children lie below
-    roots of the parent. They only name the
-    parent of the roots. A tree whose roots have different parents is
-    reported with the parent of its coarsest roots, i.e. the one which owns the first cells
-    of the tree.
+    roots of the parent. A tree whose roots have different parents is
+    reported with all of them (Split.parents). The order of the splits and the Hardcoded
+    load balancing consider the first one only, i.e. such a plan cannot be replayed.
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
       Tree with the colouring.
@@ -143,14 +150,15 @@ def split_plan_of_colouring(peano_tree: Tree, weights, colours) -> list[Split]:
     result = []
     for target, per_level in roots.items():
         finest = max(per_level)
-        parents = per_level[min(per_level)][1]
+        first_parent = min(per_level[min(per_level)][1])
+        all_parents = set().union(*[parents for _, parents in per_level.values()])
         number_of_cells = sum(
             count * 3 ** (dimension * (finest - level))
             for level, (count, _) in per_level.items()
         )
         result.append(
             Split(
-                parent=min(parents),
+                parents=[first_parent] + sorted(all_parents - {first_parent}),
                 target=target,
                 level=finest,
                 number_of_cells=number_of_cells,
@@ -171,6 +179,37 @@ def split_plan_of_colouring(peano_tree: Tree, weights, colours) -> list[Split]:
 
     result.sort(key=lambda split: (split.level, depth(split.target), split.target))
     return result
+
+
+def is_tree_topology(plan: list[Split]) -> bool:
+    """!
+    Do the trees of a plan form a tree?
+
+    A split of the Hardcoded load balancing takes the cells of a new tree from one parent, i.e. a
+    plan in which a tree has two parents cannot be replayed. Passes which change the colouring
+    can use this routine to veto a change.
+
+    ## Arguments:
+
+    @param plan: [Split]
+      Splits as returned by extract_split_plan() or split_plan_of_colouring().
+
+    ## Returns:
+
+    True if each tree has exactly one parent, i.e. all of its roots lie below cells of one and
+    the same tree, and if the parents of each tree lead to tree 0.
+    """
+    if any(len(split.parents) != 1 for split in plan):
+        return False
+    parent_of = {split.target: split.parent for split in plan}
+    for tree in parent_of:
+        seen = set()
+        while tree in parent_of:
+            if tree in seen:
+                return False
+            seen.add(tree)
+            tree = parent_of[tree]
+    return True
 
 
 def renumber_in_issue_order(peano_tree: Tree) -> dict[int, int]:

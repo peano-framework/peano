@@ -254,7 +254,7 @@ The same decomposition before and after the renumbering. The colours follow the 
 ## The plan and the output
 
 `extract_split_plan()` reads the splits from the colouring: each root cell whose parent belongs to another tree is a gate. Per split,
-the plan holds the parent tree, the new tree, the level of the roots and the number of cells.
+the plan holds the parent trees (one in a tree topology, see `is_tree_topology()`), the new tree, the level of the roots and the number of cells.
 `create_constructor_initialisation_string()` turns it into the arguments of `Hardcoded`: the parent trees, the number of cells per split,
 the destination ranks, the split mode (`BottomUp` for exact counts, `AggressiveTopDown` for the top-most candidate) and the maximum mesh width of each split.
 `assign_trees_to_ranks_round_Robin()` provides the destination ranks, as Peano hands out the trees round robin.

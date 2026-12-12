@@ -334,13 +334,39 @@ def test_mixed_cells_without_tree_zero_get_a_parent_among_their_trees():
     plan = SplitPlan.extract_split_plan(tree)
     assert SplitPlan.topology_depth(plan) == 2
     assert sum(1 for split in plan if split.parent != 0) == 3
-    # The trees form a tree: no tree has roots below two different trees
-    roots, _ = SplitPlan._root_cells(tree, *TreeArrays.read_arrays(tree))
-    for per_level in roots.values():
-        assert len(set().union(*[parents for _, parents in per_level.values()])) == 1
+    assert SplitPlan.is_tree_topology(plan)
     assert all(split.parent < split.target for split in plan)
     assert SplitPlan.curve_order_violations(tree) == []
     assert sorted(leaves_per_tree(tree)) == sorted(sizes)  # leaves do not move
+
+
+def test_split_plan_names_all_parents_of_a_tree():
+    # 2d tree with 81 leaves. Tree 2 holds one cell of level 0 below tree 0, and one cell of level 1
+    # within a cell of level 0 which belongs to tree 1.
+    tree = regular_tree(2, 2)
+    weights, colours = TreeArrays.read_arrays(tree)
+    colours[0][0, 0] = 1
+    colours[1][0:3, 0:3] = 1
+    colours[1][0, 0] = 2
+    colours[0][1, 1] = 2
+    colours[1][3:6, 3:6] = 2
+    plan = {
+        split.target: split
+        for split in SplitPlan.split_plan_of_colouring(tree, weights, colours)
+    }
+    assert plan[1].parents == [0]
+    assert plan[2].parents == [0, 1]
+    assert plan[2].parent == 0
+    assert not SplitPlan.is_tree_topology(list(plan.values()))
+
+
+def test_is_tree_topology_rejects_cycles():
+    def split(target, parent):
+        return SplitPlan.Split([parent], target, 0, 1, {0: 1})
+
+    assert SplitPlan.is_tree_topology([])
+    assert SplitPlan.is_tree_topology([split(1, 0), split(2, 1)])
+    assert not SplitPlan.is_tree_topology([split(1, 2), split(2, 1)])
 
 
 def test_cells_with_tree_zero_stay_with_tree_zero():

@@ -28,6 +28,7 @@ import numpy as np
 from ..Tree import Tree
 from . import TreeArrays
 from .BottomUpPropagation import bottom_up_propagation
+from .SplitPlan import is_tree_topology, split_plan_of_colouring
 
 
 @dataclass
@@ -106,54 +107,6 @@ def _trees_below(level: int, coordinates, leaf_mask, colours) -> dict:
     return result
 
 
-def _is_tree_topology(weights, colours) -> bool:
-    """!
-    Do the trees of a colouring form a tree?
-
-    ## Arguments:
-
-    @param weights: [numpy.ndarray]
-      As returned by TreeArrays.read_arrays().
-
-    @param colours: [numpy.ndarray]
-      Colouring to check, as returned by TreeArrays.read_arrays().
-
-    ## Returns:
-
-    True if all roots of each tree (cells whose parent has another colour) have parents of one
-    and the same colour, i.e. each tree has exactly one parent tree, and if the parents of each
-    tree lead to tree 0.
-    """
-    parents: dict[int, int] = {}
-    for level in range(1, len(weights)):
-        parent_colours = colours[level - 1]
-        for axis in range(parent_colours.ndim):
-            parent_colours = np.repeat(parent_colours, 3, axis=axis)
-        root = (
-            (weights[level] == 1)
-            & (colours[level] != parent_colours)
-            & (colours[level] > 0)
-        )
-        pairs = np.unique(
-            np.stack([colours[level][root], parent_colours[root]], axis=1), axis=0
-        )
-        for tree, parent in pairs.tolist():
-            if parents.setdefault(tree, parent) != parent:
-                return False
-    # The roots on level 0 are children of tree 0
-    for tree in np.unique(colours[0][(weights[0] == 1) & (colours[0] > 0)]).tolist():
-        if parents.setdefault(tree, 0) != 0:
-            return False
-    for tree in parents:
-        seen = set()
-        while tree != 0:
-            if tree in seen:
-                return False
-            seen.add(tree)
-            tree = parents.get(tree, 0)
-    return True
-
-
 def adopt_mixed_cells(peano_tree: Tree) -> int:
     """!
     Let one tree of a mixed cell become the parent of the others
@@ -166,7 +119,7 @@ def adopt_mixed_cells(peano_tree: Tree) -> int:
     in the cell (the smaller number wins a tie) as head and colours the cell with it. The other mixed
     cells below an adopted cell go to the head, too.
 
-    The trees have to form a tree afterwards (_is_tree_topology()). A head is vetoed if, with its
+    The trees have to form a tree afterwards (SplitPlan.is_tree_topology()). A head is vetoed if, with its
     colour in this cell, a tree has roots below two different trees, e.g. because it has cells
     both inside and outside of the cell, or becomes its own ancestor. The routine then tries the
     next tree of the cell. If all are vetoed, the cell stays with tree 0.
@@ -208,7 +161,8 @@ def adopt_mixed_cells(peano_tree: Tree) -> int:
                         & (proposal[finer][block] == 0)
                     )
                     proposal[finer][block][inner] = head
-                if not _is_tree_topology(weights, proposal):
+                plan = split_plan_of_colouring(peano_tree, weights, proposal)
+                if not is_tree_topology(plan):
                     continue
                 colours = proposal
                 adopted += 1

@@ -178,8 +178,9 @@ other trees fork from it. A cell with leaves of tree 0 stays: tree 0 is the pare
 
 - The trees have to form a tree: a head is vetoed if, with its colour in the cell, one tree has roots below two
   different trees or becomes its own ancestor. The next tree of the cell is tried; if all are vetoed, the cell stays with
-  tree 0. A first version only rejected cycles. A tree with cells inside and outside of an adopted cell then got two
-  parents, which `extract_split_plan()` (parent of the coarsest roots, before 2026-12-11 of the finest ones) hid from
+  tree 0. The check is `SplitPlan.is_tree_topology()` on the split plan of the proposed colouring, which lists all
+  parents of a tree (`Split.parents`). A first version only rejected cycles. A tree with cells inside and outside of an adopted cell then got two
+  parents, which `extract_split_plan()` (then only the parent of the coarsest roots, before 2026-12-11 of the finest ones) hid from
   the plan and from the picture (2026-12-12).
 - The check is per cell, from fine to coarse. It can veto adoptions which would only be valid together and do not share
   an ancestor candidate.
