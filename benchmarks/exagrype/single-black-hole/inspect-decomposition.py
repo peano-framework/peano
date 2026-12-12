@@ -88,12 +88,6 @@ def parse_arguments():
         help="Largest relative deviation of a quantised chunk from the optimum",
     )
     parser.add_argument(
-        "--no-balance-neighbours",
-        dest="balance_neighbours",
-        action="store_false",
-        help="Do not move cells between neighbouring trees after the strategy has cut the space-filling curve",
-    )
-    parser.add_argument(
         "--verbosity",
         choices=list(Verbosities),
         default="visualisation",
@@ -128,13 +122,11 @@ def decompose(arguments, strategy):
                 peano_tree=tree,
                 number_of_subtrees=arguments.trees,
                 maximum_imbalance=arguments.tolerance,
-                balance_neighbours=arguments.balance_neighbours,
             )
         else:
             decomposition = Decomposition.equidistant_splitting(
                 peano_tree=tree,
                 number_of_subtrees=arguments.trees,
-                balance_neighbours=arguments.balance_neighbours,
             )
         SplitTrees.split_tree(
             tree,

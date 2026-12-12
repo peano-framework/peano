@@ -517,9 +517,7 @@ def neighbour_balancing_pictures():
     )
     number_of_trees = 8
     strategies = {
-        "equidistant": Decomposition.equidistant_splitting,
         "level-wise": Decomposition.level_wise_bottom_up_splitting,
-        "quantised": Decomposition.quantised_splitting,
     }
 
     # Record what distribute_leaves_along_sfc() hands over to the balancing
@@ -558,7 +556,7 @@ def neighbour_balancing_pictures():
     colours = colours_of(number_of_trees).colors
 
     # One move on the unrolled curve
-    sizes, history = records["quantised"]
+    sizes, history = records["level-wise"]
     # The first move which passes cells through other trees
     move = next((i for i, step in enumerate(history) if abs(step[0] - step[1]) > 1), 0)
     donor, receiver, _ = history[move]
@@ -589,7 +587,7 @@ def neighbour_balancing_pictures():
     ax.set_yticks([0, -1], ["before", "after the move"])
     ax.set_xlabel("cells along the space-filling curve")
     ax.set_title(
-        f"Move {move + 1} of the quantised decomposition: tree {trees[donor]} is the donor, tree {trees[receiver]} the receiver; "
+        f"Move {move + 1} of the level-wise decomposition: tree {trees[donor]} is the donor, tree {trees[receiver]} the receiver; "
         "all cuts in between shift"
     )
     ax.spines[["top", "right", "left"]].set_visible(False)
@@ -597,7 +595,10 @@ def neighbour_balancing_pictures():
     plt.close(figure)
 
     # Largest and smallest tree over the moves
-    figure, axes = plt.subplots(1, 3, figsize=(11, 3.4), constrained_layout=True)
+    figure, axes = plt.subplots(
+        1, 1, figsize=(6, 3.4), constrained_layout=True, squeeze=False
+    )
+    axes = axes[0]
     for ax, (name, (sizes, history)) in zip(axes, records.items()):
         steps = range(len(sizes))
         for label, values, colour in [
@@ -626,8 +627,9 @@ def neighbour_balancing_pictures():
 
     # Before and after per tree
     figure, axes = plt.subplots(
-        1, 3, figsize=(11, 3.4), sharey=True, constrained_layout=True
+        1, 1, figsize=(6, 3.4), constrained_layout=True, squeeze=False
     )
+    axes = axes[0]
     for ax, (name, (sizes, _)) in zip(axes, records.items()):
         before, after = [
             [x[trees.index(tree)] for tree in range(number_of_trees)]

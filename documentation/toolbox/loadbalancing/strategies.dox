@@ -157,7 +157,8 @@ starting with the finest one, and along the curve within a level.
 @anchor offline_lb_neighbour_balancing
 ## Neighbour balancing
 
-All splitting functions, including `multiscale_quantised_splitting()`, have an argument `balance_neighbours`, which is on by default. If it is set,
+Only `level_wise_bottom_up_splitting()` has an argument `balance_neighbours`, which is on by default. Equidistant and
+quantised cuts, `multiscale_quantised_splitting()` included, are never post-smoothed. If it is set,
 `split_tree()` moves the cuts between the chunks after it has laid them out along the curve (ADR 0006).
 A move picks a donor and a receiver tree and shifts all cuts between them by about the same number of cells,
 each to a boundary between two cells, i.e. the trees in between pass cells through. A move is accepted if the tree sizes, sorted from the largest to the
@@ -189,14 +190,13 @@ digraph chains {
 
 @image html offline-lb-neighbour-balancing-move.png
 
-The cells are the atoms of the decomposition, i.e. the quantised decomposition ends up close to the
-equidistant one. The level-wise decomposition keeps one level per tree (but for tree 0), yet its trees can grow
-beyond the equidistant size.
+The level-wise decomposition keeps one level per tree (but for tree 0), yet its trees can grow beyond the
+equidistant size.
 
 @image html offline-lb-neighbour-balancing-effect.png
 
-The pictures show the single black hole with one level of adaptive refinement, eight trees and a
-`maximum_imbalance` of 0.2. Whether the better balance pays off in the runtime has not been measured.
+The pictures show the single black hole with one level of adaptive refinement, eight trees and the
+level-wise decomposition. Whether the better balance pays off in the runtime has not been measured.
 
 With `split_tree(..., multiscale_tree_topology=True)`, a second pass follows
 (NeighbourBalancing.align_with_coarse_cells()). A cut within a coarse cell leaves this cell to tree 0,

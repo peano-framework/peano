@@ -104,17 +104,6 @@ def test_a_few_coarse_cells_within_a_refined_region_are_no_transition():
     assert LeavesAlongSFC.ends_on_transitions(sequence, [10, 28]) == [10]
 
 
-def test_multiscale_quantised_splitting_smooths_by_default():
-    tree = RegularGridGenerator.RegularGridGenerator(
-        name="pytest-multiscale",
-        max_level=3,
-        dimensions=2,
-        domain_offset=[0.0, 0.0],
-        domain_size=[1.0, 1.0],
-    )
-    assert Decomposition.multiscale_quantised_splitting(tree, 4).balance_neighbours
-
-
 @pytest.mark.parametrize("seed", range(50))
 def test_random_input_terminates_and_never_gets_worse(seed):
     generator = random.Random(seed)
@@ -140,22 +129,34 @@ def test_random_input_terminates_and_never_gets_worse(seed):
     assert balance(ends, boundaries, number_of_cells, barriers=barriers) == ends
 
 
-@pytest.mark.parametrize(
-    "splitting",
-    [
-        Decomposition.equidistant_splitting,
-        Decomposition.level_wise_bottom_up_splitting,
-        Decomposition.quantised_splitting,
-    ],
-)
-def test_splittings_smooth_by_default_and_can_be_told_not_to(splitting):
-    tree = RegularGridGenerator.RegularGridGenerator(
+def regular_grid():
+    return RegularGridGenerator.RegularGridGenerator(
         name="pytest-balancing",
         max_level=3,
         dimensions=2,
         domain_offset=[0.0, 0.0],
         domain_size=[1.0, 1.0],
     )
+
+
+@pytest.mark.parametrize(
+    "splitting",
+    [
+        Decomposition.equidistant_splitting,
+        Decomposition.quantised_splitting,
+        Decomposition.multiscale_quantised_splitting,
+    ],
+)
+def test_equidistant_and_quantised_cuts_are_never_smoothed(splitting):
+    tree = regular_grid()
+    assert not splitting(tree, 4).balance_neighbours
+    with pytest.raises(TypeError):
+        splitting(tree, 4, balance_neighbours=True)
+
+
+def test_level_wise_splitting_smooths_by_default_and_can_be_told_not_to():
+    splitting = Decomposition.level_wise_bottom_up_splitting
+    tree = regular_grid()
     assert splitting(tree, 4).balance_neighbours
     unbalanced = splitting(tree, 4, balance_neighbours=False)
     assert not unbalanced.balance_neighbours

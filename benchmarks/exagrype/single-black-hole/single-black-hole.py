@@ -280,7 +280,7 @@ def parse_arguments():
         "--no-balance-neighbours",
         dest="balance_neighbours",
         action="store_false",
-        help="Do not move cells between neighbouring trees after the --decomposition has cut the space-filling curve.",
+        help="Do not move cells between neighbouring trees after --decomposition level-wise-bottom-up has cut the space-filling curve. The other decompositions are never post-smoothed.",
     )
     balancing.add_argument(
         "--multiscale-tree-topology",
@@ -528,14 +528,12 @@ def create_load_balancing(arguments):
             peano_tree=tree,
             number_of_subtrees=arguments.trees,
             maximum_imbalance=arguments.quantised_tolerance,
-            balance_neighbours=arguments.balance_neighbours,
         )
     elif arguments.decomposition == "multiscale-quantised":
         decomposition = Decomposition.multiscale_quantised_splitting(
             peano_tree=tree,
             number_of_subtrees=arguments.trees,
             maximum_imbalance=arguments.quantised_tolerance,
-            balance_neighbours=arguments.balance_neighbours,
             periodic_BC=[False, False, False],
         )
     elif arguments.decomposition == "level-wise-bottom-up":
@@ -548,7 +546,6 @@ def create_load_balancing(arguments):
         decomposition = Decomposition.equidistant_splitting(
             peano_tree=tree,
             number_of_subtrees=arguments.trees,
-            balance_neighbours=arguments.balance_neighbours,
         )
     SplitTrees.split_tree(
         tree,

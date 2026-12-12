@@ -33,11 +33,12 @@ def equidistant_splitting(
     peano_tree: Tree,
     number_of_subtrees: int,
     verbose=False,
-    balance_neighbours: bool = True,
 ):
     """!
 
     Equidistant splitting
+
+    The cuts are never post-smoothed (ADR 0006).
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
       Tree to decompose. Only its number of leaves is used.
@@ -47,9 +48,6 @@ def equidistant_splitting(
 
     @param verbose: bool
       Print the plan.
-
-    @param balance_neighbours: bool
-      Move cells between neighbouring trees afterwards, see NeighbourBalancing.
 
     @return ChunkSizes
       Number of leaves per tree.
@@ -85,7 +83,7 @@ def equidistant_splitting(
         )
         print(f"Decomposition plan: {decomposition}")
 
-    return ChunkSizes(decomposition, balance_neighbours)
+    return ChunkSizes(decomposition)
 
 
 class LevelWiseDecomposition(ChunkSizes):
@@ -133,9 +131,7 @@ def level_wise_bottom_up_splitting(
     @return LevelWiseDecomposition
       Number of leaves per tree.
     """
-    equidistant = equidistant_splitting(
-        peano_tree, number_of_subtrees, balance_neighbours=balance_neighbours
-    )
+    equidistant = equidistant_splitting(peano_tree, number_of_subtrees)
     if number_of_subtrees <= 1 or peano_tree.number_of_leaves == 0:
         return equidistant
 
@@ -269,7 +265,6 @@ def quantised_splitting(
     number_of_subtrees: int,
     maximum_imbalance: float = 0.2,
     verbose=False,
-    balance_neighbours: bool = True,
 ):
     """!
 
@@ -279,7 +274,8 @@ def quantised_splitting(
     toolbox/loadbalancing/adrs/0003). It cuts the space-filling curve equidistantly and then
     moves the cuts onto multiples of @f$ 3^{kd} @f$ leaves, the coarsest ones first, as far as
     maximum_imbalance allows. The details are in quantised_chunk_sizes(). The moved cuts are
-    fixed, i.e. the post-smoothing does not move them again.
+    fixed, i.e. the alignment with coarse cells does not move them again. The cuts are never
+    post-smoothed (ADR 0006), as this would move them off their multiples.
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
       Tree to decompose. Only its number of leaves is used.
@@ -292,9 +288,6 @@ def quantised_splitting(
 
     @param verbose: bool
       Print the plan.
-
-    @param balance_neighbours: bool
-      Move cells between neighbouring trees afterwards, see NeighbourBalancing.
 
     @return ChunkSizes
       Number of leaves per tree. Tree 0 gets the last chunk along the curve.
@@ -331,7 +324,7 @@ def quantised_splitting(
         print(f"Fixed cuts: {chunks.fixed_ends}")
         print(f"Decomposition plan: {decomposition}")
 
-    return ChunkSizes(decomposition, balance_neighbours, chunks.fixed_ends)
+    return ChunkSizes(decomposition, fixed_ends=chunks.fixed_ends)
 
 
 def _cuts_onto_transitions(
@@ -419,7 +412,6 @@ def multiscale_quantised_splitting(
     number_of_subtrees: int,
     maximum_imbalance: float = 0.5,
     verbose=False,
-    balance_neighbours: bool = True,
     periodic_BC: list[bool] | None = None,
 ):
     """!
@@ -458,9 +450,6 @@ def multiscale_quantised_splitting(
 
     @param verbose: bool
       Print the plan.
-
-    @param balance_neighbours: bool
-      Move the cuts which are not fixed afterwards, see NeighbourBalancing.
 
     @param periodic_BC: [bool] or None
       One flag per axis. Has to match the argument of SplitTrees.split_tree().
@@ -533,4 +522,4 @@ def multiscale_quantised_splitting(
         print(f"Fixed cuts: {fixed_ends}")
         print(f"Decomposition plan: {decomposition}")
 
-    return ChunkSizes(decomposition, balance_neighbours, fixed_ends)
+    return ChunkSizes(decomposition, fixed_ends=fixed_ends)

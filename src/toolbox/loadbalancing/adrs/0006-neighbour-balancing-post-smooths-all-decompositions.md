@@ -1,5 +1,11 @@
 # ADR 0006: Neighbour balancing post-smooths all decompositions
 
+**Revised 2026-12-12: equidistant and quantised cuts are never post-smoothed**, `multiscale_quantised_splitting()`
+included. Only `level_wise_bottom_up_splitting()` keeps the argument `balance_neighbours`. Post-smoothing moved all cuts
+of the quantised decomposition off the faces of the coarse cells (single black hole AMR 1, 8 trees, tolerance 0.2:
+max/optimum 1.013 instead of 1.087, but no cut left on a multiple of 3^(kd)), i.e. it undid the quantisation. The text
+below on equidistant and quantised decompositions records the former state.
+
 Status: proposed (implemented 2026-12-11)
 Date: 2026-12-11, revised the same day: cuts on resolution transitions are fixed, and a gap of a few cells is no transition
 
