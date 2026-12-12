@@ -47,7 +47,7 @@ def _construct_time_step(solver, directory, periodic_BC=(False, False, False)):
     peano4.api.Project.generate() copies them into the output directory.
 
     """
-    exahype2_project = types.SimpleNamespace(periodic_BC=list(periodic_BC))
+    exahype2_project = types.SimpleNamespace(periodic_BC=list(periodic_BC), _dimensions=3)
     peano_project = peano4.api.Project(["probe"], "probe", str(directory))
     peano_project.temporary_directory = str(directory / "temporary")
     time_step = peano4.api.taskgraph.Graph()

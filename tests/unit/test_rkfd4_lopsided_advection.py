@@ -37,7 +37,7 @@ def _lopsided(solver, **arguments):
 
 
 def _tasks(solver, directory):
-    exahype2_project = types.SimpleNamespace(periodic_BC=[True, True, True])
+    exahype2_project = types.SimpleNamespace(periodic_BC=[True, True, True], _dimensions=3)
     peano_project = peano4.api.Project(["probe"], "probe", str(directory))
     time_step = peano4.api.taskgraph.Graph()
     solver.numerical_scheme.construct_output(exahype2_project, peano_project, time_step)

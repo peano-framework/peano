@@ -125,7 +125,7 @@ def test_the_two_dimensional_kernel_ignores_the_third_axis():
 def _generated_kernel(solver, directory):
     peano_project = peano4.api.Project(["probe"], "probe", str(directory))
     solver.numerical_scheme.construct_output(
-        types.SimpleNamespace(periodic_BC=[True, True, True]),
+        types.SimpleNamespace(periodic_BC=[True, True, True], _dimensions=3),
         peano_project,
         peano4.api.taskgraph.Graph(),
     )
