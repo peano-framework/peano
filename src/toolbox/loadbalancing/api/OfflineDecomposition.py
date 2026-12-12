@@ -11,7 +11,7 @@ from toolbox.loadbalancing.api.input.CustomGridGenerator import *
 from toolbox.loadbalancing.api.visualize.TreeVisualizer import TreeVisualizer
 import toolbox.loadbalancing.api.strategies.SplitTrees as split_strategy
 from toolbox.loadbalancing.api.strategies.SplitPlan import extract_split_plan
-from toolbox.loadbalancing.api.strategies.Decomposition import equidistant_splitting, level_wise_bottom_up_splitting
+from toolbox.loadbalancing.api.strategies.Decomposition import equidistant_splitting
 
 
 """
@@ -144,7 +144,6 @@ def main():
     parser.add_argument("--domain-size",   dest="domain_size",      type=float, nargs="+",                                          help="Extent of the domain of a regular grid (-l) per axis. One value is used for all axes. Default: the unit domain")
     parser.add_argument("-s",   "--subtrees", 	dest="subtrees",      type=int,                                                   help="Total number of subtrees to create via splitting")
     parser.add_argument("-o",   "--output",     dest="output_yaml",     type=str,                           default="output.yaml",  help="Output YAML file path for storing split results and tree structure")
-    parser.add_argument("--level-wise-bottom-up", dest="level_wise_bottom_up", action="store_true", default=False, help="Fill the trees level by level, starting with the finest one, instead of equidistantly along the whole curve")
 
 
     args = parser.parse_args()
@@ -269,8 +268,7 @@ def main():
 
         # Build the decomposition plan (per-subtree leaf counts)
         number_of_subtrees = args.subtrees
-        splitting = level_wise_bottom_up_splitting if args.level_wise_bottom_up else equidistant_splitting
-        decomposition = splitting(
+        decomposition = equidistant_splitting(
             tree,
             number_of_subtrees,
             verbose=True,

@@ -16,9 +16,6 @@ into the leaves of the plan if the plan cuts the mesh between these cells. We ca
 finest level which is complete (all cells exist) atomic and let the chunks begin and end between atoms. A chunk
 then consists of whole atoms and still balances the leaves, as the atoms carry their leaves along as weight.
 
-The level-wise bottom-up decomposition uses the same curve, but it exhausts the finest level before it
-continues with the next coarser one (see distribute_leaves_along_sfc()).
-
 """
 
 from collections import Counter
@@ -29,7 +26,7 @@ import numpy as np
 from ..Tree import Tree
 from . import TreeArrays
 from . import NeighbourBalancing
-from .Decomposition import ChunkSizes, LevelWiseDecomposition
+from .Decomposition import ChunkSizes
 from .SFC import Cartesian_to_Peano_2d, Cartesian_to_Peano_3d
 
 
@@ -159,31 +156,6 @@ def _atomic_chunk_ends(atom_of_leaf, chunks) -> list[int]:
     return ends
 
 
-def _level_wise_chunk_ends(sequence, chunks) -> list[int]:
-    """!
-    End of each chunk if no chunk may cross the boundary between two levels
-
-    @param sequence: [(int, tuple)]
-      Leaves as (level, index), sorted by level.
-
-    @param chunks: [int]
-      Largest number of leaves per chunk.
-    """
-    ends = []
-    start = 0
-    for chunk in chunks:
-        end = start
-        while (
-            end < len(sequence)
-            and end - start < chunk
-            and sequence[end][0] == sequence[start][0]
-        ):
-            end += 1
-        ends.append(end)
-        start = end
-    return ends
-
-
 def _predominant_level(leaves):
     """!
     Level which most of the leaves have, or None without leaves
@@ -228,7 +200,6 @@ def ends_on_transitions(sequence, ends) -> list[int]:
 def _balance_chunk_ends(
     ends,
     cells,
-    level_wise: bool,
     cells_of_tree_0_elsewhere: int,
     fixed_ends=(),
 ):
@@ -240,10 +211,7 @@ def _balance_chunk_ends(
 
     @param cells: [(int, tuple)]
       Per leaf along the curve, the cell between which the decomposition cuts, i.e. the
-      atom or, for a level-wise decomposition, the leaf itself.
-
-    @param level_wise: bool
-      The cuts must not cross the boundary between two levels.
+      atom.
 
     @param cells_of_tree_0_elsewhere: int
       Cells of tree 0 which are not part of the curve.
@@ -256,16 +224,11 @@ def _balance_chunk_ends(
         + [i for i in range(1, len(cells)) if cells[i] != cells[i - 1]]
         + [len(cells)]
     )
-    barriers = (
-        [i for i in range(1, len(cells)) if cells[i][0] != cells[i - 1][0]]
-        if level_wise
-        else []
-    )
     return NeighbourBalancing.balance_neighbouring_chunks(
         ends,
         boundaries,
         len(cells),
-        barriers=barriers + list(fixed_ends),
+        barriers=list(fixed_ends),
         cells_of_last_chunk_elsewhere=cells_of_tree_0_elsewhere,
     )
 
@@ -291,9 +254,7 @@ def distribute_leaves_along_sfc(
       Tree to update (modified in place). All leaves belong to tree 0.
 
     @param decomposition: [int]
-      Number of leaves per tree. With a Decomposition.LevelWiseDecomposition, the routine runs along
-      the curve level by level, from the finest to the coarsest level, and no tree but tree 0
-      gets leaves of two levels. If it is a Decomposition.ChunkSizes with balance_neighbours,
+      Number of leaves per tree. If it is a Decomposition.ChunkSizes with balance_neighbours,
       NeighbourBalancing moves the chunk ends afterwards, i.e. the trees do not get exactly
       the prescribed sizes. Ends on a resolution transition (see ends_on_transitions()), and
       the ends listed in its fixed_ends, do not move in this or in the alignment with coarse cells.
@@ -302,7 +263,7 @@ def distribute_leaves_along_sfc(
       One flag per axis. The leaves along periodic boundaries stay on tree 0.
 
     @param atomic_cells: bool
-      Cut between the cells of the finest complete level only. Ignored with a LevelWiseDecomposition.
+      Cut between the cells of the finest complete level only.
 
     @param align_with_coarse_cells: bool
       Move cuts to the edges of coarse cells afterwards, see
@@ -324,13 +285,7 @@ def distribute_leaves_along_sfc(
     fixed_ends = getattr(decomposition, "fixed_ends", [])
 
     # Tree j > 0 gets [ends[j-1], ends[j]); tree 0 gets the rest
-    level_wise = isinstance(decomposition, LevelWiseDecomposition)
-    if level_wise:
-        # Finest level first. The sort is stable, i.e. keeps the curve order within a level
-        sequence.sort(key=lambda leaf: -leaf[0])
-        ends = _level_wise_chunk_ends(sequence, decomposition[1:])
-    else:
-        ends = _atomic_chunk_ends(atom_of_leaf, decomposition[1:])
+    ends = _atomic_chunk_ends(atom_of_leaf, decomposition[1:])
 
     # A fixed cut is a position along the curve before the cuts have been snapped to atoms.
     # Neither of the two passes below moves it, or a cut which sits on a resolution transition.
@@ -340,21 +295,11 @@ def distribute_leaves_along_sfc(
     ] + ends_on_transitions(sequence, ends)
 
     if getattr(decomposition, "balance_neighbours", False):
-        ends = _balance_chunk_ends(
-            ends,
-            sequence if level_wise else atom_of_leaf,
-            level_wise,
-            moved_nodes[0],
-            fixed_ends,
-        )
+        ends = _balance_chunk_ends(ends, atom_of_leaf, moved_nodes[0], fixed_ends)
 
     if align_with_coarse_cells and isinstance(decomposition, ChunkSizes):
         ends = NeighbourBalancing.align_with_coarse_cells(
-            ends,
-            sequence if level_wise else atom_of_leaf,
-            level_wise,
-            moved_nodes[0],
-            fixed_ends,
+            ends, atom_of_leaf, moved_nodes[0], fixed_ends
         )
 
     start = 0

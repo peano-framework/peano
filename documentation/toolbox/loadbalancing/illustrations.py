@@ -254,7 +254,6 @@ def flowchart_picture():
     sizes_row = row(12.7, [
         ("equidistant_splitting()", "same number of leaves"),
         ("quantised_splitting()", "pass 1: complete subtrees"),
-        ("level_wise_bottom_up_splitting()", "finest level first"),
     ], green, 3.6)
     leaves_row = row(11.0, [
         ("split_tree()", "along the curve"),
@@ -379,9 +378,9 @@ def sizes_picture():
 
 
 def leaf_distribution_picture():
-    """! The leaves along the curve and level by level"""
+    """! The leaves along the curve"""
     figure, axes = plt.subplots(1, 2, figsize=(10, 4.8))
-    splittings = [Decomposition.equidistant_splitting, Decomposition.level_wise_bottom_up_splitting]
+    splittings = [Decomposition.equidistant_splitting, Decomposition.quantised_splitting]
     for ax, splitting in zip(axes, splittings):
         tree = adaptive_tree()
         SplitTrees.split_tree(tree, decomposition=splitting(tree, number_of_subtrees=6))
@@ -516,8 +515,15 @@ def neighbour_balancing_pictures():
         "../../../benchmarks/exagrype/single-black-hole/meshes/mesh-amr1.peano-patch-file",
     )
     number_of_trees = 8
+    def balanced_quantised_splitting(tree, number_of_subtrees):
+        """! No decomposition asks for the balancing, i.e. we switch it on by hand"""
+        return Decomposition.ChunkSizes(
+            Decomposition.quantised_splitting(tree, number_of_subtrees),
+            balance_neighbours=True,
+        )
+
     strategies = {
-        "level-wise": Decomposition.level_wise_bottom_up_splitting,
+        "quantised": balanced_quantised_splitting,
     }
 
     # Record what distribute_leaves_along_sfc() hands over to the balancing
@@ -556,7 +562,7 @@ def neighbour_balancing_pictures():
     colours = colours_of(number_of_trees).colors
 
     # One move on the unrolled curve
-    sizes, history = records["level-wise"]
+    sizes, history = records["quantised"]
     # The first move which passes cells through other trees
     move = next((i for i, step in enumerate(history) if abs(step[0] - step[1]) > 1), 0)
     donor, receiver, _ = history[move]
@@ -587,7 +593,7 @@ def neighbour_balancing_pictures():
     ax.set_yticks([0, -1], ["before", "after the move"])
     ax.set_xlabel("cells along the space-filling curve")
     ax.set_title(
-        f"Move {move + 1} of the level-wise decomposition: tree {trees[donor]} is the donor, tree {trees[receiver]} the receiver; "
+        f"Move {move + 1} of the quantised decomposition: tree {trees[donor]} is the donor, tree {trees[receiver]} the receiver; "
         "all cuts in between shift"
     )
     ax.spines[["top", "right", "left"]].set_visible(False)

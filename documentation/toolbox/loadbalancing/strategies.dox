@@ -53,8 +53,7 @@ are optional, i.e. you pick what you need. All steps live in `src/toolbox/loadba
 | Input | `input.CustomGridGenerator.CustomGridGenerator()` | Reads a tree from a YAML file which `strategies.SplitTrees.generate_tree_yaml()` has written. | @ref offline_lb_input |
 | Sizes | `strategies.Decomposition.equidistant_splitting()` | Every tree gets the same number of leaves (up to one). | @ref offline_lb_sizes |
 | Sizes | *`strategies.Decomposition.quantised_splitting()`* | Pass 1 of ADR 0003: equidistant cuts move onto multiples of @f$ 3^{kd} @f$ leaves, the largest @f$ k @f$ first, within a tolerance of the optimum. | @ref offline_lb_sizes |
-| Sizes | *`strategies.Decomposition.level_wise_bottom_up_splitting()`* | Fills the trees level by level from the finest. A tree never continues on the next coarser level (ADR 0004). | @ref offline_lb_sizes |
-| Leaves | `strategies.SplitTrees.split_tree()` | Hands the leaves out to the trees depth-first along Peano's space-filling curve. With the level-wise bottom-up sizes, level by level from the finest. | @ref offline_lb_leaves |
+| Leaves | `strategies.SplitTrees.split_tree()` | Hands the leaves out to the trees depth-first along Peano's space-filling curve. | @ref offline_lb_leaves |
 | Hierarchy | *`split_tree(..., enable_optimize_hierarchy=True)`* | Lifts mixed parents to their dominant tree to lower the number of splits. Predates the passes below. | -- |
 | Roots | `split_tree()`, `strategies.BottomUpPropagation.bottom_up_propagation()` | Pass 2, always on (ADR 0005): hands inner cells to the tree of their leaves. Trees fork as early as the mesh allows. | @ref offline_lb_bottom_up |
 | Topology | *`split_tree(..., multiscale_tree_topology=True)`*, `strategies.MultiscaleTreeTopology.multiscale_tree_topology()` | Pass 3: trees which share a coarse cell form a chain. A head forks the cell and splits again. Mixed cells without tree 0 give one of their trees as parent to the others, unless a tree would end up with two parents (`adopt_mixed_cells()`). | @ref offline_lb_multiscale |
@@ -129,11 +128,6 @@ such a multiple is a face of a coarser cell, i.e. the later passes can hand cell
 a refined region of an adaptive mesh, it is not, as the routine counts leaves. With a tolerance of zero, the result is
 the equidistant decomposition.
 
-`Decomposition.level_wise_bottom_up_splitting()` fills the trees level by level, starting with the finest one (ADR 0004). Each
-tree takes up to the equidistant number of leaves from one level. If a level runs out of leaves, the tree remains smaller, and the
-next tree starts on the next coarser level. Tree 0 takes the rest, i.e. it can be bigger than the others and span several
-levels. Whether Hardcoded realises such a plan at runtime has not been verified.
-
 @image html offline-lb-sizes.png
 
 The equidistant chunks are within one leaf of the optimum. The quantised ones deviate by up to the tolerance. Whether this pays off depends on what follows: on its own, pass 1 changes little
@@ -148,17 +142,15 @@ order, and cuts the sequence into the chunks of the decomposition: Tree j>0 gets
 This is the order in which Peano forks the trees. The chunks end between the cells of the finest complete level.
 Leaves along periodic boundaries stay on tree 0 if you pass `periodic_BC`, as Peano never hands such cells over.
 
-With the sizes of `Decomposition.level_wise_bottom_up_splitting()` (see above), the leaves are handed out level by level,
-starting with the finest one, and along the curve within a level.
-
 @image html offline-lb-leaf-distribution.png
 
 
 @anchor offline_lb_neighbour_balancing
 ## Neighbour balancing
 
-Only `level_wise_bottom_up_splitting()` has an argument `balance_neighbours`, which is on by default. Equidistant and
-quantised cuts, `multiscale_quantised_splitting()` included, are never post-smoothed. If it is set,
+None of the decompositions asks for post-smoothing, i.e. equidistant and quantised cuts,
+`multiscale_quantised_splitting()` included, are never moved. Only if you hand over a
+`Decomposition.ChunkSizes` with `balance_neighbours=True`,
 `split_tree()` moves the cuts between the chunks after it has laid them out along the curve (ADR 0006).
 A move picks a donor and a receiver tree and shifts all cuts between them by about the same number of cells,
 each to a boundary between two cells, i.e. the trees in between pass cells through. A move is accepted if the tree sizes, sorted from the largest to the
@@ -190,13 +182,10 @@ digraph chains {
 
 @image html offline-lb-neighbour-balancing-move.png
 
-The level-wise decomposition keeps one level per tree (but for tree 0), yet its trees can grow beyond the
-equidistant size.
-
 @image html offline-lb-neighbour-balancing-effect.png
 
 The pictures show the single black hole with one level of adaptive refinement, eight trees and the
-level-wise decomposition. Whether the better balance pays off in the runtime has not been measured.
+quantised decomposition with post-smoothing switched on. Whether the better balance pays off in the runtime has not been measured.
 
 With `split_tree(..., multiscale_tree_topology=True)`, a second pass follows
 (NeighbourBalancing.align_with_coarse_cells()). A cut within a coarse cell leaves this cell to tree 0,

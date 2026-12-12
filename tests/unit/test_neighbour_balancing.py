@@ -154,19 +154,6 @@ def test_equidistant_and_quantised_cuts_are_never_smoothed(splitting):
         splitting(tree, 4, balance_neighbours=True)
 
 
-def test_level_wise_splitting_smooths_by_default_and_can_be_told_not_to():
-    splitting = Decomposition.level_wise_bottom_up_splitting
-    tree = regular_grid()
-    assert splitting(tree, 4).balance_neighbours
-    unbalanced = splitting(tree, 4, balance_neighbours=False)
-    assert not unbalanced.balance_neighbours
-
-    SplitTrees.split_tree(tree, decomposition=splitting(tree, 4))
-    sizes = [int(size) for size in tree._split_pattern]
-    assert sum(sizes) == 729
-    assert max(sizes) <= max(unbalanced)
-
-
 align = NeighbourBalancing.align_with_coarse_cells
 
 
@@ -183,13 +170,6 @@ def test_cut_moves_to_the_edge_of_a_coarse_cell_if_min_and_max_allow_it():
 def test_cut_stays_if_the_largest_or_smallest_chunk_got_worse():
     # Sizes 13, 14: both edges of the coarse cell yield sizes 9 and 18
     assert align([13], curve_of_three_coarse_cells()) == [13]
-
-
-def test_alignment_never_jumps_over_a_level_boundary():
-    # One coarse cell with five leaves of level 2 followed by four of level 1
-    cells = [(2, (0, i)) for i in range(5)] + [(1, (0, i)) for i in range(4)]
-    ends = align([6], cells, level_wise=True)
-    assert ends[0] >= 5
 
 
 @pytest.mark.parametrize("multiscale", [False, True])

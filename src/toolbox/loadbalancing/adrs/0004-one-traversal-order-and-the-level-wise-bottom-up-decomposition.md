@@ -3,6 +3,10 @@
 Status: proposed
 Date: 2026-12-10
 
+**Revised 2026-12-12: the level-wise bottom-up decomposition has been removed**, as it is not needed
+anymore. The single traversal order remains. The text below on the level-wise decomposition records
+the former state.
+
 ## Context
 
 `split_tree()` offered four orders in which to hand out the leaves (`sfc`, `bfs`, `bfs_finest_first`,

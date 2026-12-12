@@ -6,6 +6,10 @@ of the quantised decomposition off the faces of the coarse cells (single black h
 max/optimum 1.013 instead of 1.087, but no cut left on a multiple of 3^(kd)), i.e. it undid the quantisation. The text
 below on equidistant and quantised decompositions records the former state.
 
+**Revised 2026-12-12: the level-wise decomposition has been removed (ADR 0004).** No splitting
+function asks for post-smoothing anymore. The size balancing runs only for a `ChunkSizes` constructed with
+`balance_neighbours=True`. The alignment with coarse cells is unaffected.
+
 Status: proposed (implemented 2026-12-11)
 Date: 2026-12-11, revised the same day: cuts on resolution transitions are fixed, and a gap of a few cells is no transition
 

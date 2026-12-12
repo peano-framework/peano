@@ -262,8 +262,9 @@ def balance_neighbouring_chunks(
 
     @image html offline-lb-neighbour-balancing-history.png
 
-    The effect on the three decompositions for the single black hole with one level of
-    adaptive refinement and eight trees:
+    The effect on the quantised decomposition for the single black hole with one level of
+    adaptive refinement and eight trees (no decomposition asks for this pass on its own,
+    see the ADR toolbox/loadbalancing/adrs/0006):
 
     @image html offline-lb-neighbour-balancing-effect.png
 
@@ -325,7 +326,7 @@ def balance_neighbouring_chunks(
     return cuts[1:-1]
 
 
-def _cell_of(cell, level: int, level_wise: bool):
+def _cell_of(cell, level: int):
     """!
     Cell of the given level which holds a cell, or None if the cell is not finer than it
 
@@ -334,21 +335,16 @@ def _cell_of(cell, level: int, level_wise: bool):
 
     @param level: int
       Level of the ancestor.
-
-    @param level_wise: bool
-      Cells of different levels never belong together.
     """
     cell_level, index = cell
     if cell_level <= level:
         return None
-    ancestor = tuple(i // 3 ** (cell_level - level) for i in index)
-    return (cell_level, ancestor) if level_wise else ancestor
+    return tuple(i // 3 ** (cell_level - level) for i in index)
 
 
 def align_with_coarse_cells(
     ends,
     cells,
-    level_wise: bool = False,
     cells_of_last_chunk_elsewhere: int = 0,
     fixed_ends=(),
 ):
@@ -368,9 +364,6 @@ def align_with_coarse_cells(
     one. A cut which has been moved to an edge of a coarse cell is also on the edge of
     all finer cells, i.e. it does not move again, so the loop terminates.
 
-    With level_wise, a cell is only the run of its leaves of one level, i.e. no cut jumps
-    over the boundary between two levels.
-
     ## Arguments:
 
     @param ends: [int]
@@ -379,10 +372,7 @@ def align_with_coarse_cells(
     @param cells: [(int, tuple)]
       Per leaf along the curve, level and index of the cell between which the
       decomposition cuts, i.e. the atom or the leaf itself. All leaves of a coarse cell
-      are consecutive (per level, if level_wise).
-
-    @param level_wise: bool
-      The decomposition is level-wise.
+      are consecutive.
 
     @param cells_of_last_chunk_elsewhere: int
       Cells of the last chunk which are not part of the curve.
@@ -417,7 +407,7 @@ def align_with_coarse_cells(
         )
 
     for level in range(max(cell_level for cell_level, _ in cells)):
-        keys = [_cell_of(cell, level, level_wise) for cell in cells]
+        keys = [_cell_of(cell, level) for cell in cells]
         edges = (
             [0]
             + [i for i in range(1, number_of_cells) if keys[i] != keys[i - 1]]
