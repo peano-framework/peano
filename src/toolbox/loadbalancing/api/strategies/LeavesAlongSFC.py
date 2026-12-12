@@ -63,7 +63,6 @@ def leaves_along_curve(
     weights,
     colours,
     periodic_BC: list[bool] | None = None,
-    atomic_cells: bool = True,
 ):
     """!
     Leaves of tree 0 in their order along the space-filling curve
@@ -82,21 +81,18 @@ def leaves_along_curve(
     @param periodic_BC: [bool] or None
       One flag per axis. The leaves along periodic boundaries are not part of the curve.
 
-    @param atomic_cells: bool
-      The atom of a leaf is its ancestor on the finest complete level. Otherwise, each leaf
-      is its own atom.
-
     ## Returns:
 
     The leaves as (level, index), the atom of each of these leaves, and the number of
-    leaves of tree 0 which are not part of the curve.
+    leaves of tree 0 which are not part of the curve. The atom of a leaf is its ancestor on the
+    finest complete level (see atomic_level()), or the leaf itself if it is not finer than that.
 
     """
     dimension = peano_tree._dimension
     maximum_level = peano_tree._max_level
     to_peano = Cartesian_to_Peano_2d if dimension == 2 else Cartesian_to_Peano_3d
     leaf_masks = TreeArrays.leaf_masks(weights)
-    atoms_level = atomic_level(peano_tree) if atomic_cells else None
+    atoms_level = atomic_level(peano_tree)
 
     keys = []
     leaves = []
@@ -118,7 +114,7 @@ def leaves_along_curve(
             leaves_elsewhere += 1
             continue
         sequence.append((level, index))
-        if atoms_level is None or level <= atoms_level:
+        if level <= atoms_level:
             atom_of_leaf.append((level, index))
         else:
             atom_of_leaf.append(
@@ -275,7 +271,6 @@ def distribute_leaves_along_sfc(
     peano_tree: Tree,
     decomposition,
     periodic_BC: list[bool] | None = None,
-    atomic_cells: bool = True,
     align_with_coarse_cells: bool = False,
     post_smoothing=None,
 ) -> tuple[bool, list[int]]:
@@ -285,9 +280,8 @@ def distribute_leaves_along_sfc(
     Tree j with j>0 gets the jth chunk of the curve, and tree 0 keeps the rest, i.e. the tail of the
     curve, and the leaves along periodic boundaries, which Peano never hands out. The size of a chunk is the size of the decomposition, i.e. tree 0 receives
     what the decomposition prescribes for tree 0 in total only if the leaves along the periodic
-    boundaries are not counted twice. The chunks end between atoms (see atomic_level()) if atomic_cells holds: The
-    end of a chunk is the boundary between two atoms which is closest to the prescribed end. Without
-    atomic cells, a chunk ends after exactly the prescribed number of leaves.
+    boundaries are not counted twice. The chunks end between atoms (see atomic_level()): The
+    end of a chunk is the boundary between two atoms which is closest to the prescribed end.
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
       Tree to update (modified in place). All leaves belong to tree 0.
@@ -300,9 +294,6 @@ def distribute_leaves_along_sfc(
 
     @param periodic_BC: [bool] or None
       One flag per axis. The leaves along periodic boundaries stay on tree 0.
-
-    @param atomic_cells: bool
-      Cut between the cells of the finest complete level only.
 
     @param align_with_coarse_cells: bool
       Move cuts to the edges of coarse cells afterwards, see
@@ -321,7 +312,7 @@ def distribute_leaves_along_sfc(
     """
     weights, colours = TreeArrays.read_arrays(peano_tree)
     sequence, atom_of_leaf, leaves_elsewhere = leaves_along_curve(
-        peano_tree, weights, colours, periodic_BC, atomic_cells
+        peano_tree, weights, colours, periodic_BC
     )
     if not sequence and not leaves_elsewhere:
         return (False, [0] * len(decomposition))

@@ -44,10 +44,6 @@ distribution across compute resources.
                         Outputs: PDF and PNG files showing tree structure
                         Default: No visualisation
 
--o, --output FILE       Output YAML file path
-                        Default: Automatic naming based on input type
-                        Example: "TreeStructure_l4_s3_split.yaml"
-
 ## Usage Examples
 
 ### Analyse Existing Simulation Data
@@ -100,12 +96,16 @@ For integration with Peano workflows and theoretical background, see the load ba
 
 # This function will display split parameters to the console
 def display_hardcoded_split_parameters(peano_tree: Tree, title: str) -> None:
-    """
+    """!
     Extract and display hardcoded split parameters from a tree for Peano's Hardcoded load balancer.
     
-    Args:
-        peano_tree: Tree object with applied splits
-        title: Title to display before the parameters
+    ## Arguments:
+
+    @param peano_tree: Tree
+      Tree object with applied splits
+
+    @param title: str
+      Title to display before the parameters
     """
     if peano_tree._subtree_count <= 1:
         print("No splits to extract - tree has only one subtree")
@@ -143,7 +143,6 @@ def main():
     parser.add_argument("--domain-offset", dest="domain_offset",    type=float, nargs="+",                                          help="Lower left corner of the domain of a regular grid (-l), one value per dimension. Default: the origin")
     parser.add_argument("--domain-size",   dest="domain_size",      type=float, nargs="+",                                          help="Extent of the domain of a regular grid (-l) per axis. One value is used for all axes. Default: the unit domain")
     parser.add_argument("-s",   "--subtrees", 	dest="subtrees",      type=int,                                                   help="Total number of subtrees to create via splitting")
-    parser.add_argument("-o",   "--output",     dest="output_yaml",     type=str,                           default="output.yaml",  help="Output YAML file path for storing split results and tree structure")
 
 
     args = parser.parse_args()
@@ -303,7 +302,6 @@ def main():
         # Replace path separators to create a safe filename
         split_yaml_filename = split_yaml_filename.replace('/', '_').replace('\\', '_')
 
-        # Use the generated filename instead of args.output_yaml
         split_strategy.generate_tree_yaml(tree, split_yaml_filename)
         print(f"Split tree YAML saved as {split_yaml_filename}")
 

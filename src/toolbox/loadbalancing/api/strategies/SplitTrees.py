@@ -3,7 +3,6 @@
 
 import yaml
 from ..Tree import Tree
-from .Utils import no_split_result
 
 from . import NeighbourBalancing
 from .LeavesAlongSFC import distribute_leaves_along_sfc
@@ -27,7 +26,7 @@ def split_tree(
     periodic_BC: list[bool] | None = None,
     multiscale_tree_topology: MultiscaleTreeTopologyMode = MultiscaleTreeTopologyMode.Off,
     verbose: bool = False,
-) -> tuple[str, str]:
+) -> None:
     """!
     Split a tree using a staged load-balancing workflow.
 
@@ -144,7 +143,8 @@ def split_tree(
     )
 
     if not has_leaves_to_split:
-        return no_split_result("No leaf nodes found in subtree 0 to split.")
+        print("No leaf nodes found in subtree 0 to split.")
+        return
 
     colour_inner_cells()
     renumber_in_issue_order(peano_tree)
@@ -217,7 +217,7 @@ def _balance_with_relatives(
 
 
 def propagate_bottom_up(peano_tree: Tree) -> None:
-    """
+    """!
 
     Propagate information bottom-up
 
@@ -276,17 +276,21 @@ def propagate_bottom_up(peano_tree: Tree) -> None:
 
     @todo Dmitry the check above is not implemented yet an causes the algorithm
                  to fail later on
-    Args:
-        peano_tree: Tree to update (modified in place).
+    ## Arguments:
 
-    Returns:
-        None.
+    @param peano_tree: Tree
+      Tree to update (modified in place).
 
-    Notes:
-        - Operates from finest internal level to root.
-        - Preserves node existence flags (`weight`).
-        - Parents with mixed-child subtree assignments remain unchanged.
-        - Intended to run after Stage I (`distribute_leaves_along_sfc()`).
+    ## Returns:
+
+    None.
+
+    ## Notes:
+
+    - Operates from finest internal level to root.
+    - Preserves node existence flags (`weight`).
+    - Parents with mixed-child subtree assignments remain unchanged.
+    - Intended to run after Stage I (`distribute_leaves_along_sfc()`).
     """
     print("Updating non-leaf node assignments to maintain tree topology...")
 
@@ -354,7 +358,7 @@ def propagate_bottom_up(peano_tree: Tree) -> None:
 
 
 def _optimize_hierarchy(peano_tree: Tree, require_all_children: bool = True) -> None:
-    """
+    """!
     Stage III of the staged load-balancing workflow.
 
         Minimise the total number of split operations whilst preserving load balance
@@ -377,24 +381,30 @@ def _optimize_hierarchy(peano_tree: Tree, require_all_children: bool = True) -> 
     The algorithm operates bottom-up from finest to coarsest level(s), iteratively
     lifting applicable promotions until no further reductions are possible.
 
-    Args:
-        peano_tree: Tree to update (modified in place).
-        Required precondition: Stage II (bottom-up propagation) must have been
-        applied first to ensure non-leaf subtree consistency.
-        require_all_children: If True (default), only promote parents whose
-        full 3^d child set exists. If False, also allow promotions for mixed
-        partial child sets.
+    ## Arguments:
 
-    Returns:
-        None.
+    @param peano_tree: Tree
+      Tree to update (modified in place).
+      Required precondition: Stage II (bottom-up propagation) must have been
+      applied first to ensure non-leaf subtree consistency.
 
-    Notes:
-        - This function is intended to run after `_propagate_bottom_up()`.
-        - Preserves node existence flags (`weight`).
-        - Modifies only subtree assignments to reduce split operation count.
-        - Multi-pass iteration allows cascading promotions up the tree.
-        - The "all children in one subtree" case is already resolved by Stage II;
-          Stage III primarily targets mixed-child parents.
+    @param require_all_children: bool
+      If True (default), only promote parents whose
+      full 3^d child set exists. If False, also allow promotions for mixed
+      partial child sets.
+
+    ## Returns:
+
+    None.
+
+    ## Notes:
+
+    - This function is intended to run after `_propagate_bottom_up()`.
+    - Preserves node existence flags (`weight`).
+    - Modifies only subtree assignments to reduce split operation count.
+    - Multi-pass iteration allows cascading promotions up the tree.
+    - The "all children in one subtree" case is already resolved by Stage II;
+      Stage III primarily targets mixed-child parents.
     """
     print("Stage III: Optimising hierarchy to minimise split operations...")
 
@@ -522,7 +532,7 @@ def _optimize_hierarchy(peano_tree: Tree, require_all_children: bool = True) -> 
 
 
 def generate_tree_yaml(peano_tree: Tree, output_yaml_file: str) -> None:
-    """
+    """!
     Generate a YAML file describing the complete tree structure with spatial layout.
 
     ## YAML Structure
@@ -564,19 +574,26 @@ def generate_tree_yaml(peano_tree: Tree, output_yaml_file: str) -> None:
     - Maintains type consistency (all values converted to int)
     - Uses safe YAML dumping to prevent formatting issues
 
-    Args:
-        peano_tree: Tree object to generate YAML from
-        output_yaml_file: Path to the output YAML file
+    ## Arguments:
 
-    Returns:
-        None
+    @param peano_tree: Tree
+      Tree object to generate YAML from
 
-    Raises:
-        IOError: If file cannot be written due to permissions or disk space
+    @param output_yaml_file: str
+      Path to the output YAML file
 
-    Note:
-        Large trees may generate substantial YAML files. Consider file system
-        constraints when processing high-resolution adaptive meshes.
+    ## Returns:
+
+    None
+
+    ## Raises:
+
+    IOError: If file cannot be written due to permissions or disk space
+
+    ## Notes:
+
+    Large trees may generate substantial YAML files. Consider file system
+    constraints when processing high-resolution adaptive meshes.
     """
     # Convert tree arrays to readable format
     tree_levels = []
@@ -639,7 +656,7 @@ def generate_tree_yaml(peano_tree: Tree, output_yaml_file: str) -> None:
 
 
 def reset_tree_to_single_subtree(peano_tree: Tree) -> Tree:
-    """
+    """!
     Reset all tree nodes to belong to subtree 0, effectively erasing all splitting.
 
     ## Use Cases
@@ -654,15 +671,19 @@ def reset_tree_to_single_subtree(peano_tree: Tree) -> Tree:
     - Only modifies subtree assignments (sets all to 0)
     - Updates tree metadata (subtree_count, split_pattern) consistently
 
-    Args:
-        peano_tree: Tree object to reset
+    ## Arguments:
 
-    Returns:
-        Modified Tree object with all nodes assigned to subtree 0
+    @param peano_tree: Tree
+      Tree object to reset
 
-    Note:
-        This operation is irreversible - previous subtree assignments are lost.
-        Consider generating YAML backup before reset if preservation is needed.
+    ## Returns:
+
+    Modified Tree object with all nodes assigned to subtree 0
+
+    ## Notes:
+
+    This operation is irreversible - previous subtree assignments are lost.
+    Consider generating YAML backup before reset if preservation is needed.
     """
     print(f"Resetting tree '{peano_tree._name}' - moving all nodes to subtree 0")
 

@@ -462,7 +462,7 @@ def align_with_coarse_cells(
 
     @param cells: [(int, tuple)]
       Per leaf along the curve, level and index of the cell between which the
-      decomposition cuts, i.e. the atom or the leaf itself. All leaves of a coarse cell
+      decomposition cuts, i.e. the atom. All leaves of a coarse cell
       are consecutive.
 
     @param cells_of_last_chunk_elsewhere: int

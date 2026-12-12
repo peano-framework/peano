@@ -101,7 +101,7 @@ class Tree(object):
 	tree = RegularGridGenerator("test", max_level=3, dimensions=2)
 	
 	# Apply load balancing splitting
-	split_tree(tree, number_of_subtrees=3)
+	split_tree(tree, equidistant_splitting(tree, 3))
 	
 	# Generate visualization
 	TreeVisualizer(tree, dimensions=2, filename="balanced_tree")
@@ -112,14 +112,22 @@ class Tree(object):
 	"""
 
 	def __init__(self, name, dimension, domain_offset, domain_size):
-		"""
+		"""!
 		Initialize a new Tree object.
 		
-		Args:
-			name (str): Descriptive name for the tree (e.g., "RegularGrid" or filename)
-			dimension (int): Spatial dimension (2 for 2D, 3 for 3D)
-			domain_offset (tuple): Physical coordinates of domain origin
-			domain_size (tuple): Physical size of domain in each dimension
+		## Arguments:
+
+		@param name: str
+		  Descriptive name for the tree (e.g., "RegularGrid" or filename)
+
+		@param dimension: int
+		  Spatial dimension (2 for 2D, 3 for 3D)
+
+		@param domain_offset: tuple
+		  Physical coordinates of domain origin
+
+		@param domain_size: tuple
+		  Physical size of domain in each dimension
 		"""
 		self._name			=	name
 		self._dimension		=	dimension
@@ -178,7 +186,7 @@ Split pattern:	"""
 		return result
 
 
-	def read_in_tree_from_arrays(self, input_tree_arrays, max_level, weighted=False):
+	def read_in_tree_from_arrays(self, input_tree_arrays, max_level):
 
 		self._subtree_count = len(input_tree_arrays)
 		self._max_level		= max_level
@@ -225,7 +233,7 @@ Split pattern:	"""
 							self._tree_arrays[level][a][b][c] = (input_level_arrays[a][b][c], subtree_id)
 
 
-	def read_in_tree_from_artificial(self, input_artificial_arrays, max_level, weighted=False):
+	def read_in_tree_from_artificial(self, input_artificial_arrays, max_level):
 		self._subtree_count = 1
 		self._max_level		= max_level
 
