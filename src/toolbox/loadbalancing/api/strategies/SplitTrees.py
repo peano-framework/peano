@@ -40,9 +40,9 @@ def split_tree(
     3. bottom_up_propagation(): Hand the ancestors of the leaves to the tree of their
        descendants if all of them agree. Without it, the plan could not obey the rule of
        ADR 0005.
-    4. multiscale_tree_topology() (optional). With post-smoothing, the largest and
-       smallest trees then exchange leaves with their siblings, parent or children, and
-       the stages 2 to 4 run again.
+    4. multiscale_tree_topology() (optional). With post-smoothing, one largest and one
+       smallest tree then exchange leaves with their neighbours along the curve, and the
+       stages 2 to 4 run again.
     5. renumber_in_issue_order(): Number the trees in the order of their splits.
 
     ## Arguments:
@@ -77,10 +77,11 @@ def split_tree(
         (NeighbourBalancing.align_with_coarse_cells()), so fewer coarse cells are
         shared between trees and remain on tree 0.
         OnWithPostSmoothing adds
-        NeighbourBalancing.balance_extreme_chunks_with_relatives(): The largest and
-        smallest trees exchange leaves with their siblings, parent or children, as long
-        as the tree topology does not change. The fixed cuts of the decomposition do not
-        apply.
+        NeighbourBalancing.balance_extreme_chunks_with_relatives(): One largest and
+        one smallest tree exchange leaves with their neighbours along the curve, if
+        these are siblings, parent or children, and as long as the tree topology does
+        not change. These are at most four moves. The fixed cuts of the decomposition
+        do not apply.
 
     @param verbose: bool
         If True, print the decomposition.
@@ -161,9 +162,8 @@ def _balance_with_relatives(
     Post-smoothing of the multiscale tree topology
 
     The relatives of a tree are its siblings, its parent and its children in the split
-    plan of the given ends. A move
-    of leaves is only accepted if all trees keep their parents and if the plan does not
-    get more SplitPlan.curve_order_violations(), which we find out by colouring the tree
+    plan of the given ends. A move of leaves is only accepted if all trees keep their
+    parents and if the plan does not get more SplitPlan.curve_order_violations(), which we find out by colouring the tree
     with the new ends.
 
     ## Arguments:
@@ -198,17 +198,9 @@ def _balance_with_relatives(
 
     initial, initial_violations = topology(ends)
 
-    verdicts = {}
-
     def accept(candidate):
-        # Each check colours the whole tree, and the search proposes the same ends
-        # again after each move.
-        if tuple(candidate) not in verdicts:
-            parents, violations = topology(candidate)
-            verdicts[tuple(candidate)] = (
-                parents == initial and violations <= initial_violations
-            )
-        return verdicts[tuple(candidate)]
+        parents, violations = topology(candidate)
+        return parents == initial and violations <= initial_violations
 
     # Chunk i belongs to tree i+1. The last chunk is tree 0.
     number_of_chunks = len(ends) + 1

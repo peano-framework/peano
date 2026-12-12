@@ -286,7 +286,7 @@ def parse_arguments():
         choices=list(MultiscaleTreeTopologyModes),
         const="on",
         default="off",
-        help="Third pass of the offline decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy. Trees which share a mixed cell without tree 0 form a hierarchy, too: one of them forks the others. The option without a value means on. on-with-post-smoothing: additionally, the largest and smallest trees exchange cells with their siblings, parent or children.",
+        help="Third pass of the offline decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy. Trees which share a mixed cell without tree 0 form a hierarchy, too: one of them forks the others. The option without a value means on. on-with-post-smoothing: additionally, one largest and one smallest tree exchange cells with their neighbours along the space-filling curve.",
     )
     balancing.add_argument(
         "--trees",

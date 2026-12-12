@@ -17,7 +17,7 @@ There are three passes. balance_neighbouring_chunks() balances the sizes.
 align_with_coarse_cells() follows with the multiscale tree topology only: It moves cuts
 to the edges of coarse cells without making the largest or smallest chunk worse.
 balance_extreme_chunks_with_relatives() is an optional last step of the multiscale tree
-topology: It only serves the largest and smallest chunks.
+topology: It only serves one largest and one smallest chunk.
 
 """
 
@@ -114,15 +114,7 @@ def _is_improvement(old_sizes, new_sizes):
     )
 
 
-def _find_move(
-    cuts,
-    sizes,
-    boundaries,
-    barriers,
-    cells_of_last_chunk_elsewhere,
-    pair_is_eligible=lambda donor, receiver: True,
-    accept=lambda ends: True,
-):
+def _find_move(cuts, sizes, boundaries, barriers, cells_of_last_chunk_elsewhere):
     """!
     First accepted move, trying the pairs with the largest difference first
 
@@ -141,12 +133,6 @@ def _find_move(
     @param cells_of_last_chunk_elsewhere: int
       Cells of the last chunk which are not part of the curve.
 
-    @param pair_is_eligible: callable
-      Whether cells may move from the donor to the receiver.
-
-    @param accept: callable
-      Final veto on the new ends of a move which improves the sizes.
-
     ## Returns:
 
     (donor, receiver, new cuts) or None.
@@ -157,7 +143,7 @@ def _find_move(
             (donor, receiver)
             for donor in chunks
             for receiver in chunks
-            if sizes[donor] > sizes[receiver] and pair_is_eligible(donor, receiver)
+            if sizes[donor] > sizes[receiver]
         ),
         key=lambda pair: (
             sizes[pair[1]] - sizes[pair[0]],
@@ -170,12 +156,8 @@ def _find_move(
         amount = max((sizes[donor] - sizes[receiver]) // 2, 1)
         while amount > 0:
             new_cuts = _shift_chain(cuts, donor, receiver, amount, boundaries, barriers)
-            if (
-                new_cuts is not None
-                and _is_improvement(
-                    sizes, _chunk_sizes(new_cuts, cells_of_last_chunk_elsewhere)
-                )
-                and accept(new_cuts[1:-1])
+            if new_cuts is not None and _is_improvement(
+                sizes, _chunk_sizes(new_cuts, cells_of_last_chunk_elsewhere)
             ):
                 return donor, receiver, new_cuts
             amount //= 2
@@ -357,22 +339,20 @@ def balance_extreme_chunks_with_relatives(
 ):
     """!
 
-    Let the largest and smallest chunks exchange cells with their relatives
+    Let one largest and one smallest chunk exchange cells with their neighbours
 
-    Unlike balance_neighbouring_chunks(), a move has to start at a chunk of maximum size
-    or end at a chunk of minimum size, and donor and receiver have to be relatives in the
-    tree topology, i.e. siblings or parent and child. They do not have to be neighbours
-    along the curve: The chunks in between then pass cells through (see _shift_chain()).
-    Maximum and minimum refer to all chunks, i.e. if an extreme chunk has no relative
-    which can help, the routine leaves it as it is.
+    We pick the first chunk of maximum size along the curve and the first one of minimum
+    size. The largest chunk gives cells to its left and then to its right neighbour, the
+    smallest chunk takes cells from its left and then from its right neighbour, i.e.
+    there are at most four moves of one cut each. A neighbour only qualifies if it is a
+    relative in the tree topology, i.e. a sibling, the parent or a child.
+
+    Each move is tried once, with half of the difference of the two sizes. It is dropped
+    if it does not improve the sizes in the sense of balance_neighbouring_chunks(), or
+    if accept() rejects it. There is no further round.
 
     There are no fixed cuts: Cuts which earlier passes must not move, such as cuts on the
-    edge of a coarse cell or on a resolution transition, move here, too. accept() is
-    the only constraint apart from the sizes.
-
-    A move is accepted under the conditions of balance_neighbouring_chunks() if accept()
-    agrees, too. Each accepted move makes the sorted sequence of sizes strictly smaller,
-    so the routine terminates.
+    edge of a coarse cell or on a resolution transition, move here, too.
 
     ## Arguments:
 
@@ -401,30 +381,40 @@ def balance_extreme_chunks_with_relatives(
 
     """
     cuts = [0] + list(ends) + [number_of_cells]
-    while True:
-        sizes = _chunk_sizes(cuts, cells_of_last_chunk_elsewhere)
-        largest, smallest = max(sizes), min(sizes)
-
-        def pair_is_eligible(donor, receiver):
-            related = (
-                parent[donor] == receiver
-                or parent[receiver] == donor
-                or (parent[donor] is not None and parent[donor] == parent[receiver])
-            )
-            return related and (sizes[donor] == largest or sizes[receiver] == smallest)
-
-        move = _find_move(
-            cuts,
-            sizes,
-            boundaries,
-            set(),
-            cells_of_last_chunk_elsewhere,
-            pair_is_eligible,
-            accept,
+    sizes = _chunk_sizes(cuts, cells_of_last_chunk_elsewhere)
+    largest = sizes.index(max(sizes))
+    smallest = sizes.index(min(sizes))
+    pairs = [
+        (largest, largest - 1),
+        (largest, largest + 1),
+        (smallest - 1, smallest),
+        (smallest + 1, smallest),
+    ]
+    # The two extreme chunks can be neighbours, i.e. a pair can show up twice
+    for donor, receiver in dict.fromkeys(pairs):
+        if not (0 <= donor < len(sizes) and 0 <= receiver < len(sizes)):
+            continue
+        related = (
+            parent[donor] == receiver
+            or parent[receiver] == donor
+            or (parent[donor] is not None and parent[donor] == parent[receiver])
         )
-        if move is None:
-            return cuts[1:-1]
-        cuts = move[2]
+        sizes = _chunk_sizes(cuts, cells_of_last_chunk_elsewhere)
+        difference = sizes[donor] - sizes[receiver]
+        if not related or difference <= 0:
+            continue
+        new_cuts = _shift_chain(
+            cuts, donor, receiver, max(difference // 2, 1), boundaries, set()
+        )
+        if (
+            new_cuts is not None
+            and _is_improvement(
+                sizes, _chunk_sizes(new_cuts, cells_of_last_chunk_elsewhere)
+            )
+            and accept(new_cuts[1:-1])
+        ):
+            cuts = new_cuts
+    return cuts[1:-1]
 
 
 def _cell_of(cell, level: int):

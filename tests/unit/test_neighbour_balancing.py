@@ -195,40 +195,49 @@ def test_split_tree_aligns_with_the_multiscale_tree_topology_only(multiscale):
     assert result == ([243, 243, 243] if multiscale else [242, 243, 244])
 
 
-def test_extreme_chunks_exchange_cells_with_relatives_only():
-    boundaries = list(range(0, 33))
-    smooth = NeighbourBalancing.balance_extreme_chunks_with_relatives
-    # Sizes 14, 6, 6, 6: chunk 1 is the only relative of the largest chunk
-    parent = [1, None, None, None]
-    assert smooth([14, 20, 26], boundaries, 32, parent, lambda _: True) == [10, 20, 26]
-    # Nobody is related to the largest or the smallest chunks
-    parent = [None, None, None, None]
-    assert smooth([14, 20, 26], boundaries, 32, parent, lambda _: True) == [14, 20, 26]
+smooth_extremes = NeighbourBalancing.balance_extreme_chunks_with_relatives
+
+
+def recording_veto(checks):
+    """! accept() which rejects everything and records the ends it is asked about"""
+
+    def accept(ends):
+        checks.append(ends)
+        return False
+
+    return accept
+
+
+def test_extreme_chunks_ask_their_two_neighbours_only():
+    # Sizes 10, 20, 10, 2, 10, all siblings of each other below chunk 4
+    ends = [10, 30, 40, 42]
+    checks = []
+    result = smooth_extremes(
+        ends, list(range(53)), 52, [4, 4, 4, 4, None], recording_veto(checks)
+    )
+    assert result == ends
+    # The largest chunk 1 gives to 0 and 2, the smallest chunk 3 takes from 2 and 4
+    assert checks == [
+        [15, 30, 40, 42],
+        [10, 25, 40, 42],
+        [10, 30, 36, 42],
+        [10, 30, 40, 46],
+    ]
 
 
 @pytest.mark.parametrize("parent", [[1, None], [None, 0]])
 def test_extreme_chunks_exchange_cells_between_parent_and_child(parent):
-    assert NeighbourBalancing.balance_extreme_chunks_with_relatives(
-        [14], list(range(21)), 20, parent, lambda _: True
-    ) == [10]
+    assert smooth_extremes([14], list(range(21)), 20, parent, lambda _: True) == [10]
 
 
-def test_extreme_chunks_ignore_the_other_pairs():
-    # Sizes 12, 4, 8, 6: chunks 2 and 3 are related but neither is the largest nor the smallest
-    ends = [12, 16, 24]
-    assert (
-        NeighbourBalancing.balance_extreme_chunks_with_relatives(
-            ends, list(range(31)), 30, [None, None, None, 2], lambda _: True
-        )
-        == ends
-    )
+def test_extreme_chunks_skip_neighbours_which_are_no_relatives():
+    checks = []
+    smooth_extremes([14, 20], list(range(27)), 26, [None] * 3, recording_veto(checks))
+    assert checks == []
 
 
-def test_extreme_chunks_respect_the_veto():
-    ends = [14, 20, 26]
-    assert (
-        NeighbourBalancing.balance_extreme_chunks_with_relatives(
-            ends, list(range(33)), 32, [3, 3, 3, None], lambda _: False
-        )
-        == ends
-    )
+def test_extreme_chunks_try_each_move_once():
+    # Only one cell could move, but half of the difference is not admissible
+    checks = []
+    smooth_extremes([14], list(range(21)), 20, [1, None], recording_veto(checks))
+    assert checks == [[10]]

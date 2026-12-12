@@ -121,13 +121,17 @@ Not measured: runtimes, and the number of splits and virtual cells which the cha
 ## Update 2026-12-12: post-smoothing of the multiscale tree topology
 
 `multiscale_tree_topology` of `split_tree()` is a `MultiscaleTreeTopology.Mode`. `OnWithPostSmoothing` adds
-`balance_extreme_chunks_with_relatives()` after pass 3: moves start at a largest or end at a smallest tree, donor
-and receiver are siblings or parent and child, the tree topology does not change, and the number of curve order
-violations does not grow. It applies to all decompositions, as the caller asks for it explicitly. The fixed cuts
-of the other passes (`ChunkSizes.fixed_ends`, resolution transitions) do not apply to it: the topology is what
-has to be preserved. Unlike `balance_neighbouring_chunks()`, it knows the tree topology and recolours the mesh
-for each candidate move, which makes it more expensive.
+`balance_extreme_chunks_with_relatives()` after pass 3. It takes the first largest and the first smallest tree
+along the curve. The largest gives leaves to its left and right neighbour on the curve, the smallest takes leaves
+from them: at most four moves of one cut each, each tried once with half of the size difference, and no further
+round. The neighbour has to be a sibling, the parent or a child. A move must not change the tree topology or add
+curve order violations. It applies to all decompositions, as the caller asks for it explicitly. The fixed cuts
+of the other passes (`ChunkSizes.fixed_ends`, resolution transitions) do not apply to it.
 
-A first version paired siblings only and kept the fixed cuts. With the multiscale quantised splitting it then
-did next to nothing: the splitting fixes every cut it moves, and the two trees which share the refined centre of
-the single black hole (8 trees) are parent and child.
+Former versions of this step:
+
+- Siblings only, with the fixed cuts: did next to nothing after the multiscale quantised splitting, which fixes
+  every cut it moves. The two trees which share the refined centre of the single black hole (8 trees) are parent
+  and child.
+- All relatives anywhere along the curve, several largest and smallest trees, step widths halved down to one
+  cell, repeated until nothing moved: dozens of checks of some seconds each, as each one colours the whole tree.

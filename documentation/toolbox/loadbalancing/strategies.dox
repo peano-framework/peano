@@ -197,11 +197,13 @@ than the biggest one or smaller than the smallest one, coarsest cells first. It 
 neighbouring trees less equal.
 
 With `OnWithPostSmoothing`, a last pass runs once the tree topology is known
-(NeighbourBalancing.balance_extreme_chunks_with_relatives()). It only moves leaves from
-a largest tree, or to a smallest one, and only between relatives in the tree topology,
-i.e. siblings or parent and child (tree 0 included). A move has to improve the sizes,
-the tree topology must not change, and the number of curve order violations must not
-grow. The cuts which the previous passes keep fixed can move in this pass.
+(NeighbourBalancing.balance_extreme_chunks_with_relatives()). It takes the first largest
+and the first smallest tree along the curve. The largest one gives leaves to its left and
+right neighbour, the smallest one takes leaves from its left and right neighbour, i.e.
+there are at most four moves. A neighbour has to be a sibling, the parent or a child in
+the tree topology. Each move is tried once, with half of the size difference, and has to
+improve the sizes, must not change the tree topology and must not add curve order
+violations. The cuts which the previous passes keep fixed can move in this pass.
 
 
 @anchor offline_lb_bottom_up
