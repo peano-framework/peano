@@ -263,22 +263,21 @@ def parse_arguments():
         "--decomposition",
         choices=[
             "equidistant",
-            "quantised",
             "multiscale-quantised",
         ],
         default="equidistant",
-        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. quantised: the cuts move from their equidistant positions onto multiples of 3^(k*d) cells, the largest k first, as far as --quantised-tolerance allows, i.e. on a regular mesh trees hold (almost) complete subtrees and few virtual cells. multiscale-quantised: the cuts move from their equidistant positions to the edges of coarse cells, the coarsest level first, as far as --quantised-tolerance allows, such that fewer trees share a cell (also on adaptive meshes, with --mesh-file).",
+        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. multiscale-quantised: the cuts move from their equidistant positions to the edges of coarse cells, the coarsest level first, as far as --quantised-tolerance allows, such that fewer trees share a cell (also on adaptive meshes, with --mesh-file).",
     )
     balancing.add_argument(
         "--quantised-tolerance",
         type=float,
         default=0.5,
-        help="Largest relative deviation of a quantised chunk from the optimum (--decomposition quantised and multiscale-quantised).",
+        help="Largest relative deviation of a chunk from the optimum (--decomposition multiscale-quantised).",
     )
     balancing.add_argument(
         "--multiscale-tree-topology",
         action="store_true",
-        help="Third pass of the quantised decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy. Trees which share a mixed cell without tree 0 form a hierarchy, too: one of them forks the others.",
+        help="Third pass of the offline decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy. Trees which share a mixed cell without tree 0 form a hierarchy, too: one of them forks the others.",
     )
     balancing.add_argument(
         "--trees",
@@ -516,13 +515,7 @@ def create_load_balancing(arguments):
             domain_offset=[-arguments.domain_size / 2.0] * 3,
             domain_size=[arguments.domain_size] * 3,
         )
-    if arguments.decomposition == "quantised":
-        decomposition = Decomposition.quantised_splitting(
-            peano_tree=tree,
-            number_of_subtrees=arguments.trees,
-            maximum_imbalance=arguments.quantised_tolerance,
-        )
-    elif arguments.decomposition == "multiscale-quantised":
+    if arguments.decomposition == "multiscale-quantised":
         decomposition = Decomposition.multiscale_quantised_splitting(
             peano_tree=tree,
             number_of_subtrees=arguments.trees,

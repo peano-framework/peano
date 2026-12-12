@@ -3,7 +3,6 @@
 
 import bisect
 import itertools
-import math
 import numpy as np
 
 from collections import Counter
@@ -103,165 +102,6 @@ def _equidistant_chunks(number_of_leaves: int, number_of_subtrees: int) -> list[
     """
     chunk, residual = divmod(number_of_leaves, number_of_subtrees)
     return [chunk + (1 if i < residual else 0) for i in range(number_of_subtrees)]
-
-
-def quantised_chunk_sizes(
-    number_of_leaves: int,
-    number_of_subtrees: int,
-    dimension: int,
-    maximum_imbalance: float = 0.1,
-    optimum: float | None = None,
-    offset: int = 0,
-) -> ChunkSizes:
-    """!
-
-    Chunk sizes of the quantised decomposition
-
-    A cut at a multiple of @f$ 3^{kd} @f$ along the space-filling curve of a regular mesh is a
-    face of a cell which is @f$ k @f$ levels above the leaves. The bigger @f$ k @f$, the coarser
-    the cells which the trees on both sides own as a whole. The routine therefore moves the cuts
-    onto the coarsest multiples which the balance allows:
-
-    - Start with the equidistant cuts, i.e. chunks of @f$ n @f$ leaves (the optimum).
-    - Take the smallest @f$ k @f$ with @f$ n \\leq 3^{kd} @f$.
-    - Run through the cuts along the curve. Move each cut to a multiple of @f$ 3^{kd} @f$ if
-      both chunks next to it then remain within the window
-      @f$ [(1-\\epsilon) n, (1+\\epsilon) n] @f$ of maximum_imbalance @f$ \\epsilon @f$. Of
-      these multiples, take the closest one. A cut which has been moved (or already sits on a
-      multiple) stays for good.
-    - Decrement @f$ k @f$ and repeat with the remaining cuts, down to @f$ k=1 @f$.
-
-    With maximum_imbalance=0, the outcome is the equidistant decomposition.
-
-    ## Arguments:
-
-    @param number_of_leaves: int
-      Number of leaves to hand out.
-
-    @param number_of_subtrees: int
-      Number of chunks.
-
-    @param dimension: int
-      Spatial dimension d.
-
-    @param maximum_imbalance: float
-      Largest relative deviation of a chunk from the optimum which a moved cut may create.
-      0.1 means ten percent.
-
-    @param optimum: float or None
-      Number of leaves per tree which the window refers to. None means number_of_leaves /
-      number_of_subtrees. Set it if the leaves are only a section of a mesh.
-
-    @param offset: int
-      Position of the first leaf along the curve. The multiples refer to the positions along
-      the whole curve.
-
-    ## Returns:
-
-    Sizes of the chunks in the order along the curve. Its fixed_ends are the cuts which have
-    been moved onto a multiple, as positions relative to the first leaf.
-    """
-    assert maximum_imbalance >= 0.0, "maximum_imbalance has to be non-negative"
-    if optimum is None:
-        optimum = number_of_leaves / number_of_subtrees
-    lower = max(1.0, optimum * (1.0 - maximum_imbalance))
-    upper = optimum * (1.0 + maximum_imbalance)
-
-    cuts = [offset]
-    for size in _equidistant_chunks(number_of_leaves, number_of_subtrees):
-        cuts.append(cuts[-1] + size)
-
-    largest_exponent = 0
-    while 3 ** (dimension * largest_exponent) < optimum:
-        largest_exponent += 1
-
-    fixed = set()
-    for exponent in range(largest_exponent, 0, -1):
-        step = 3 ** (dimension * exponent)
-        for i in range(1, number_of_subtrees):
-            if i in fixed:
-                continue
-            # Positions of this cut for which both adjacent chunks are within the window
-            first = max(cuts[i - 1] + lower, cuts[i + 1] - upper)
-            last = min(cuts[i - 1] + upper, cuts[i + 1] - lower)
-            first_multiple = math.ceil(first / step)
-            last_multiple = math.floor(last / step)
-            if first_multiple <= last_multiple:
-                nearest = min(max(round(cuts[i] / step), first_multiple), last_multiple)
-                cuts[i] = nearest * step
-                fixed.add(i)
-
-    return ChunkSizes(
-        [right - left for left, right in zip(cuts[:-1], cuts[1:])],
-        fixed_ends=[cuts[i] - offset for i in sorted(fixed)],
-    )
-
-
-def quantised_splitting(
-    peano_tree: Tree,
-    number_of_subtrees: int,
-    maximum_imbalance: float = 0.2,
-    verbose=False,
-):
-    """!
-
-    Quantised splitting
-
-    This is the first pass of the quantised decomposition (see the ADR
-    toolbox/loadbalancing/adrs/0003). It cuts the space-filling curve equidistantly and then
-    moves the cuts onto multiples of @f$ 3^{kd} @f$ leaves, the coarsest ones first, as far as
-    maximum_imbalance allows. The details are in quantised_chunk_sizes(). The moved cuts are
-    fixed, i.e. the alignment with coarse cells does not move them again. The cuts are never
-    post-smoothed (ADR 0006), as this would move them off their multiples.
-
-    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
-      Tree to decompose. Only its number of leaves is used.
-
-    @param number_of_subtrees: int
-      Number of trees.
-
-    @param maximum_imbalance: float
-      Relative deviation from the optimum which we tolerate for the quantised chunks.
-
-    @param verbose: bool
-      Print the plan.
-
-    @return ChunkSizes
-      Number of leaves per tree. Tree 0 gets the last chunk along the curve.
-    """
-    if number_of_subtrees <= 1:
-        return no_split_result(
-            f"No splitting requested (number_of_subtrees = {number_of_subtrees})."
-        )
-
-    total_leaves = int(peano_tree.number_of_leaves)
-
-    if total_leaves == 0:
-        print("No leaf nodes found in subtree 0 to split.")
-        return (False, [])
-
-    chunks = quantised_chunk_sizes(
-        total_leaves, number_of_subtrees, peano_tree._dimension, maximum_imbalance
-    )
-    # Tree j>0 gets the jth chunk along the curve, tree 0 the last one
-    decomposition = chunks[-1:] + chunks[:-1]
-    assert sum(decomposition) == total_leaves, "{} vs {}".format(
-        sum(decomposition), total_leaves
-    )
-
-    if verbose:
-        print(
-            f"Splitting tree '{peano_tree._name}' into "
-            f"{number_of_subtrees} subtrees (quantised, maximum imbalance {maximum_imbalance})"
-        )
-        print(f"Found {total_leaves} leaf nodes across all levels for decomposition")
-        print(
-            f"Target decomposition: {total_leaves / number_of_subtrees} leaves per subtree"
-        )
-        print(f"Fixed cuts: {chunks.fixed_ends}")
-        print(f"Decomposition plan: {decomposition}")
-
-    return ChunkSizes(decomposition, fixed_ends=chunks.fixed_ends)
 
 
 def _cell_intervals(weights, sequence, colours) -> list[tuple[int, int, int, bool]]:
@@ -450,9 +290,8 @@ def multiscale_quantised_splitting(
 
     Multiscale quantised splitting
 
-    A variant of quantised_splitting() which looks at the cells of all levels, so it works
-    on adaptive meshes, too. It reduces the number of trees which share a coarse cell
-    (ADR 0007):
+    The routine looks at the cells of all levels, so it works on adaptive meshes, too. It
+    reduces the number of trees which share a coarse cell (ADR 0007):
 
     - Cut the leaves along the space-filling curve equidistantly, between the atoms of
       LeavesAlongSFC. Each leaf then has a marker, i.e. the number of its tree.

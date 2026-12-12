@@ -52,7 +52,6 @@ are optional, i.e. you pick what you need. All steps live in `src/toolbox/loadba
 | Input | `input.GridPatchFileReader.GridPatchFileReader()`, `GridPatchIndexFileReader()` | Reads the mesh (and the current decomposition, one patch file per tree) from the patch files of a run. | @ref offline_lb_input |
 | Input | `input.CustomGridGenerator.CustomGridGenerator()` | Reads a tree from a YAML file which `strategies.SplitTrees.generate_tree_yaml()` has written. | @ref offline_lb_input |
 | Sizes | `strategies.Decomposition.equidistant_splitting()` | Every tree gets the same number of leaves (up to one). | @ref offline_lb_sizes |
-| Sizes | *`strategies.Decomposition.quantised_splitting()`* | Pass 1 of ADR 0003: equidistant cuts move onto multiples of @f$ 3^{kd} @f$ leaves, the largest @f$ k @f$ first, within a tolerance of the optimum. | @ref offline_lb_sizes |
 | Sizes | *`strategies.Decomposition.multiscale_quantised_splitting()`* | Equidistant cuts move to the edges of coarse cells, the coarsest level first, within a tolerance of the optimum, such that fewer trees share a cell (ADR 0007). | @ref offline_lb_sizes |
 | Leaves | `strategies.SplitTrees.split_tree()` | Hands the leaves out to the trees depth-first along Peano's space-filling curve. | @ref offline_lb_leaves |
 | Hierarchy | *`split_tree(..., enable_optimize_hierarchy=True)`* | Lifts mixed parents to their dominant tree to lower the number of splits. Predates the passes below. | -- |
@@ -81,7 +80,7 @@ import toolbox.loadbalancing.api.output.Hardcoded as Hardcoded
 tree = RegularGridGenerator.RegularGridGenerator(
   max_level=4, dimensions=2, domain_offset=[0.0, 0.0], domain_size=[1.0, 1.0]
 )
-decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12)
+decomposition = Decomposition.multiscale_quantised_splitting(tree, number_of_subtrees=12)
 SplitTrees.split_tree(tree, decomposition=decomposition)
 destination_ranks = Hardcoded.assign_trees_to_ranks_round_Robin(
   number_of_subtrees=tree.number_of_subtrees, max_ranks=1
@@ -122,15 +121,8 @@ Right: the first mesh after a round trip through a YAML file.
 `Decomposition.equidistant_splitting()` returns the number of leaves per tree. The first trees get the remainder.
 It is the baseline.
 
-`Decomposition.quantised_splitting()` is pass 1 of the quantised decomposition (ADR 0003). It cuts the curve
-equidistantly and then moves the cuts onto multiples of @f$ 3^{kd} @f$ leaves, the largest @f$ k @f$ first, as long as the
-chunks next to the cut stay within the tolerance `maximum_imbalance`. A moved cut stays for good. On a regular mesh,
-such a multiple is a face of a coarser cell, i.e. the later passes can hand cells over instead of single leaves. Behind
-a refined region of an adaptive mesh, it is not, as the routine counts leaves. With a tolerance of zero, the result is
-the equidistant decomposition.
-
-`Decomposition.multiscale_quantised_splitting()` works on the cells of the spacetree and hence on adaptive meshes,
-too (ADR 0007). It starts with the equidistant cuts. Each leaf is marked with its tree, and each cell carries the
+`Decomposition.multiscale_quantised_splitting()` is pass 1 of the offline decomposition. It works on the cells of the
+spacetree and hence on adaptive meshes, too (ADR 0007). It starts with the equidistant cuts. Each leaf is marked with its tree, and each cell carries the
 markers of its children. It then runs through the levels top down: in a cell with two or more markers, the cuts
 inside the cell move onto its edges if this leaves fewer markers and all chunks next to the moved cuts stay within
 `maximum_imbalance` of the optimum. A cell can lose at most the tree in front of its first cut and the tree behind
@@ -138,8 +130,8 @@ its last one.
 
 @image html offline-lb-sizes.png
 
-The equidistant chunks are within one leaf of the optimum. The quantised ones deviate by up to the tolerance. Whether this pays off depends on what follows: on its own, pass 1 changes little
-(ADR 0003, results).
+The equidistant chunks are within one leaf of the optimum. The multiscale quantised ones deviate by up to the tolerance `maximum_imbalance`. ADR 0007 lists how many cells
+the trees share with and without the pass; its effect on the runtime has not been measured.
 
 
 @anchor offline_lb_leaves
@@ -156,8 +148,8 @@ Leaves along periodic boundaries stay on tree 0 if you pass `periodic_BC`, as Pe
 @anchor offline_lb_neighbour_balancing
 ## Neighbour balancing
 
-None of the decompositions asks for post-smoothing, i.e. equidistant and quantised cuts,
-`multiscale_quantised_splitting()` included, are never moved. Only if you hand over a
+None of the decompositions asks for post-smoothing, i.e. equidistant and multiscale quantised
+cuts are never moved. Only if you hand over a
 `Decomposition.ChunkSizes` with `balance_neighbours=True`,
 `split_tree()` moves the cuts between the chunks after it has laid them out along the curve (ADR 0006).
 A move picks a donor and a receiver tree and shifts all cuts between them by about the same number of cells,
@@ -193,7 +185,7 @@ digraph chains {
 @image html offline-lb-neighbour-balancing-effect.png
 
 The pictures show the single black hole with one level of adaptive refinement, eight trees and the
-quantised decomposition with post-smoothing switched on. Whether the better balance pays off in the runtime has not been measured.
+multiscale quantised decomposition with post-smoothing switched on. Whether the better balance pays off in the runtime has not been measured.
 
 With `split_tree(..., multiscale_tree_topology=True)`, a second pass follows
 (NeighbourBalancing.align_with_coarse_cells()). A cut within a coarse cell leaves this cell to tree 0,
@@ -303,7 +295,7 @@ The logger needs to be configured before the first call.
 
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 tree = RegularGridGenerator.RegularGridGenerator(max_level=4, dimensions=2, domain_offset=[0.0, 0.0], domain_size=[1.0, 1.0])
-decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12)
+decomposition = Decomposition.multiscale_quantised_splitting(tree, number_of_subtrees=12)
 SplitTrees.split_tree(tree, decomposition=decomposition)
 Hardcoded.create_constructor_initialisation_string(
   tree, list(range(1, 12)), visualisation_file="decomposition.png"

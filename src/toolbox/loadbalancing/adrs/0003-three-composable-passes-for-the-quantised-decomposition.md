@@ -3,6 +3,11 @@
 Status: proposed (implemented 2026-12-06; the study of the real runs is in "Results")
 Date: 2026-12-06
 
+**Revised 2026-12-12: `quantised_splitting()` has been removed**, as only the equidistant and the multiscale
+quantised decomposition (ADR 0007) are kept. `multiscale_quantised_splitting()` takes its place as pass 1. Passes 2
+and 3 remain. The text below on the quantised sizes, including the results for the strategies with "quantised" in
+their name, records the former state.
+
 ## Context
 
 `Decomposition.quantised_splitting()` hands out chunks of `m * 3^(k d)` leaf cells, i.e. complete

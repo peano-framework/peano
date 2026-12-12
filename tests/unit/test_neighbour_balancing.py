@@ -143,7 +143,6 @@ def regular_grid():
     "splitting",
     [
         Decomposition.equidistant_splitting,
-        Decomposition.quantised_splitting,
         Decomposition.multiscale_quantised_splitting,
     ],
 )

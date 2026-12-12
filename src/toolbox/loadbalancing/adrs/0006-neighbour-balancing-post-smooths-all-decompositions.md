@@ -10,6 +10,8 @@ below on equidistant and quantised decompositions records the former state.
 function asks for post-smoothing anymore. The size balancing runs only for a `ChunkSizes` constructed with
 `balance_neighbours=True`. The alignment with coarse cells is unaffected.
 
+**Revised 2026-12-12: `quantised_splitting()` has been removed (ADR 0003).**
+
 Status: proposed (implemented 2026-12-11)
 Date: 2026-12-11, revised the same day: cuts on resolution transitions are fixed, and a gap of a few cells is no transition
 

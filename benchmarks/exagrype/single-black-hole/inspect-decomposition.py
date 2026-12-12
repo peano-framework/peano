@@ -11,16 +11,16 @@ load balancing to it, without generating or compiling any code of the benchmark:
 
     python3 inspect-decomposition.py meshes/mesh-amr1.peano-patch-file --trees 12
 
-A strategy combines the passes of the quantised decomposition (ADRs
-toolbox/loadbalancing/adrs/0003 and 0005). The leaves are always handed out along the
+A strategy combines the passes of the offline decomposition (ADRs
+toolbox/loadbalancing/adrs/0003, 0005 and 0007). The leaves are always handed out along the
 space-filling curve and the trees always fork as soon as the mesh has reached the level
 of their root cells (bottom-up propagation).
 
 - equidistant: all trees the same number of leaves. The baseline.
-- quantised: pass 1, chunk sizes of multiples of 3^(k d) leaves, as coarse as the balance
-  (--tolerance) allows.
+- multiscale-quantised: pass 1, the cuts move to the edges of coarse cells as far as the
+  balance (--tolerance) allows.
 - multiscale-tree-topology: pass 3, equidistant chunk sizes.
-- quantised+multiscale-tree-topology: passes 1 and 3.
+- multiscale-quantised+multiscale-tree-topology: passes 1 and 3.
 
 For each strategy, the script prints the number of splits, the depth of the tree topology (1: all trees are
 children of tree 0), the levels on which the trees fork (the mesh has level 2 when it has 27 cells per axis),
@@ -48,12 +48,12 @@ import toolbox.loadbalancing.api.strategies.SplitPlan as SplitPlan
 import toolbox.loadbalancing.api.output.Hardcoded as Hardcoded
 
 
-## Strategy to (quantised chunk sizes, multiscale tree topology)
+## Strategy to (multiscale quantised chunk sizes, multiscale tree topology)
 Strategies = {
     "equidistant": (False, False),
-    "quantised": (True, False),
+    "multiscale-quantised": (True, False),
     "multiscale-tree-topology": (False, True),
-    "quantised+multiscale-tree-topology": (True, True),
+    "multiscale-quantised+multiscale-tree-topology": (True, True),
 }
 Verbosities = {mode.name.lower(): mode for mode in peano4.api.LoggerVerbosity}
 
@@ -79,13 +79,13 @@ def parse_arguments():
         nargs="+",
         choices=list(Strategies),
         default=list(Strategies),
-        help="Combination of the passes of the quantised decomposition",
+        help="Combination of the passes of the offline decomposition",
     )
     parser.add_argument(
         "--tolerance",
         type=float,
-        default=0.1,
-        help="Largest relative deviation of a quantised chunk from the optimum",
+        default=0.5,
+        help="Largest relative deviation of a multiscale quantised chunk from the optimum",
     )
     parser.add_argument(
         "--verbosity",
@@ -118,10 +118,11 @@ def decompose(arguments, strategy):
     tree = read_mesh(arguments)
     with contextlib.redirect_stdout(io.StringIO()):
         if quantised:
-            decomposition = Decomposition.quantised_splitting(
+            decomposition = Decomposition.multiscale_quantised_splitting(
                 peano_tree=tree,
                 number_of_subtrees=arguments.trees,
                 maximum_imbalance=arguments.tolerance,
+                periodic_BC=[False, False, False],
             )
         else:
             decomposition = Decomposition.equidistant_splitting(
@@ -155,7 +156,7 @@ def main():
     os.makedirs(arguments.output_directory, exist_ok=True)
 
     print(
-        f"{'strategy':<22} {'splits':>6} {'depth':>5} {'from 0':>6} {'fork levels':<12} {'max/opt':>8}  leaf cells per tree"
+        f"{'strategy':<46} {'splits':>6} {'depth':>5} {'from 0':>6} {'fork levels':<12} {'max/opt':>8}  leaf cells per tree"
     )
     for strategy in arguments.strategy:
         tree, configuration = decompose(arguments, strategy)
@@ -168,7 +169,7 @@ def main():
             str(level) for level in sorted({split.level for split in plan})
         )
         print(
-            f"{strategy:<22} {len(counts) - 1:>6} {depth:>5} {from_zero:>6} {levels:<12} "
+            f"{strategy:<46} {len(counts) - 1:>6} {depth:>5} {from_zero:>6} {levels:<12} "
             f"{max(counts) / optimum:>8.3f}  {counts}"
         )
 

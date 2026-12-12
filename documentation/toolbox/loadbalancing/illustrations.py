@@ -253,7 +253,7 @@ def flowchart_picture():
     ], blue, 3.2)
     sizes_row = row(12.7, [
         ("equidistant_splitting()", "same number of leaves"),
-        ("quantised_splitting()", "pass 1: complete subtrees"),
+        ("multiscale_quantised_splitting()", "pass 1: fewer shared cells"),
     ], green, 3.6)
     leaves_row = row(11.0, [
         ("split_tree()", "along the curve"),
@@ -349,20 +349,26 @@ def input_picture():
 
 
 def sizes_picture():
-    """! Number of leaves per tree: equidistant against quantised"""
+    """! Number of leaves per tree: equidistant against multiscale quantised"""
     figure, axes = plt.subplots(1, 2, figsize=(14, 4.5))
-    for ax, (leaves, trees, d, title) in zip(
+    trees = 12
+    cube = RegularGridGenerator(
+        name="cube", max_level=3, dimensions=3, domain_offset=[0.0] * 3, domain_size=[1.0] * 3
+    )
+    for ax, (tree, title) in zip(
         axes,
         [
-            (19683, 12, 3, "19683 leaves (regular 3d mesh, level 9), 12 trees"),
-            (1897, 12, 2, "1897 leaves (adaptive 2d mesh of this page), 12 trees"),
+            (cube, "regular 3d mesh, level 3"),
+            (adaptive_tree(), "adaptive 2d mesh of this page"),
         ],
     ):
-        equidistant = Decomposition._equidistant_chunks(leaves, trees)
-        quantised = Decomposition.quantised_chunk_sizes(leaves, trees, d)
+        leaves = int(tree.number_of_leaves)
+        title = f"{leaves} leaves ({title}), {trees} trees"
+        equidistant = Decomposition.equidistant_splitting(tree, trees)
+        quantised = Decomposition.multiscale_quantised_splitting(tree, trees)
         x = np.arange(trees)
         ax.bar(x - 0.2, equidistant, 0.4, label="equidistant_splitting()", color="tab:blue")
-        ax.bar(x + 0.2, quantised, 0.4, label="quantised_splitting()", color="tab:orange")
+        ax.bar(x + 0.2, quantised, 0.4, label="multiscale_quantised_splitting()", color="tab:orange")
         ax.axhline(leaves / trees, color="black", linestyle="--", linewidth=1, label="optimum")
         for position, size in zip(x, quantised):
             ax.text(position + 0.2, size, str(size), ha="center", va="bottom", fontsize=6, rotation=90)
@@ -371,7 +377,7 @@ def sizes_picture():
         ax.set_ylabel("leaf cells")
         ax.set_title(title, fontsize=10)
         ax.legend(fontsize=8, loc="upper right")
-    figure.suptitle("Pass 1: sizes of the chunks. the numbers are the chunk sizes of the quantised splitting", fontsize=10)
+    figure.suptitle("Pass 1: sizes of the chunks. the numbers are the chunk sizes of the multiscale quantised splitting", fontsize=10)
     figure.tight_layout()
     figure.savefig(picture("sizes"), dpi=110, bbox_inches="tight")
     plt.close(figure)
@@ -380,7 +386,7 @@ def sizes_picture():
 def leaf_distribution_picture():
     """! The leaves along the curve"""
     figure, axes = plt.subplots(1, 2, figsize=(10, 4.8))
-    splittings = [Decomposition.equidistant_splitting, Decomposition.quantised_splitting]
+    splittings = [Decomposition.equidistant_splitting, Decomposition.multiscale_quantised_splitting]
     for ax, splitting in zip(axes, splittings):
         tree = adaptive_tree()
         SplitTrees.split_tree(tree, decomposition=splitting(tree, number_of_subtrees=6))
@@ -396,7 +402,7 @@ def bottom_up_picture():
     figure, axes = plt.subplots(2, 3, figsize=(11, 7.5))
     for row, propagate in enumerate([False, True]):
         tree = regular_tree()
-        decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=5, maximum_imbalance=0.3)
+        decomposition = Decomposition.multiscale_quantised_splitting(tree, number_of_subtrees=5, maximum_imbalance=0.3)
         LeavesAlongSFC.distribute_leaves_along_sfc(tree, decomposition)
         if propagate:
             BottomUpPropagation.bottom_up_propagation(tree)
@@ -461,14 +467,14 @@ def split_plan_picture():
     """! The gates of the splits: maximum mesh width per split"""
     figure, ax = plt.subplots(figsize=(7, 4.5))
     tree = adaptive_tree()
-    decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12)
+    decomposition = Decomposition.multiscale_quantised_splitting(tree, number_of_subtrees=12)
     SplitTrees.split_tree(tree, decomposition=decomposition)
     configuration, _ = Hardcoded.create_constructor_initialisation_string(tree, list(range(1, 12)))
     widths = [float(w) for w in configuration.rsplit("{", 1)[1].rstrip("}").split(",")]
     x = np.arange(len(widths))
     ax.bar(x, widths, color=[colours_of(12)(i + 1) for i in range(len(widths))], edgecolor="black", linewidth=0.4)
     ax.set_yscale("log")
-    ax.set_ylim(0.01, 0.2)
+    ax.set_ylim(0.01, 0.5)
     ax.set_xlabel("split (= number of the created tree minus one)")
     ax.set_xticks(x)
     ax.set_xticklabels([str(i + 1) for i in x])
@@ -494,7 +500,7 @@ def logger_pictures():
     """! The picture the load balancing API writes on its own if Peano's logger runs in visualisation mode"""
     peano4.api.Logger().verbosity = peano4.api.LoggerVerbosity.VISUALISATION
     tree = adaptive_tree("adaptive-mesh")
-    decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12)
+    decomposition = Decomposition.multiscale_quantised_splitting(tree, number_of_subtrees=12)
     SplitTrees.split_tree(tree, decomposition=decomposition)
     Hardcoded.create_constructor_initialisation_string(
         tree, list(range(1, 12)), visualisation_file=picture("logger-bottom-up")
@@ -515,15 +521,17 @@ def neighbour_balancing_pictures():
         "../../../benchmarks/exagrype/single-black-hole/meshes/mesh-amr1.peano-patch-file",
     )
     number_of_trees = 8
-    def balanced_quantised_splitting(tree, number_of_subtrees):
+    def balanced_multiscale_splitting(tree, number_of_subtrees):
         """! No decomposition asks for the balancing, i.e. we switch it on by hand"""
         return Decomposition.ChunkSizes(
-            Decomposition.quantised_splitting(tree, number_of_subtrees),
+            Decomposition.multiscale_quantised_splitting(
+                tree, number_of_subtrees, periodic_BC=[False] * 3
+            ),
             balance_neighbours=True,
         )
 
     strategies = {
-        "quantised": balanced_quantised_splitting,
+        "multiscale quantised": balanced_multiscale_splitting,
     }
 
     # Record what distribute_leaves_along_sfc() hands over to the balancing
@@ -562,7 +570,7 @@ def neighbour_balancing_pictures():
     colours = colours_of(number_of_trees).colors
 
     # One move on the unrolled curve
-    sizes, history = records["quantised"]
+    sizes, history = records["multiscale quantised"]
     # The first move which passes cells through other trees
     move = next((i for i, step in enumerate(history) if abs(step[0] - step[1]) > 1), 0)
     donor, receiver, _ = history[move]
@@ -593,7 +601,7 @@ def neighbour_balancing_pictures():
     ax.set_yticks([0, -1], ["before", "after the move"])
     ax.set_xlabel("cells along the space-filling curve")
     ax.set_title(
-        f"Move {move + 1} of the quantised decomposition: tree {trees[donor]} is the donor, tree {trees[receiver]} the receiver; "
+        f"Move {move + 1} of the multiscale quantised decomposition: tree {trees[donor]} is the donor, tree {trees[receiver]} the receiver; "
         "all cuts in between shift"
     )
     ax.spines[["top", "right", "left"]].set_visible(False)

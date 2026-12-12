@@ -1,9 +1,7 @@
 """
-The three passes of the quantised decomposition (ADR src/toolbox/loadbalancing/adrs/0003):
-quantised chunk sizes, bottom-up propagation and multiscale tree topology.
+The three passes of the offline decomposition (ADR src/toolbox/loadbalancing/adrs/0003):
+multiscale quantised chunk sizes, bottom-up propagation and multiscale tree topology.
 """
-
-import random
 
 import pytest
 
@@ -30,111 +28,6 @@ def regular_tree(dimension, levels):
 
 def leaves_per_tree(tree):
     return [int(count) for count in tree._split_pattern]
-
-
-# Pass 1
-
-
-@pytest.mark.parametrize(
-    "leaves,trees,dimension",
-    [
-        (19683, 12, 3),
-        (26833, 12, 3),
-        (729, 4, 2),
-        (1000, 7, 2),
-        (19683, 8, 3),
-        (19683, 2, 3),
-        (5, 3, 2),
-    ],
-)
-def test_chunks_sum_up_and_stay_within_the_tolerance(leaves, trees, dimension):
-    chunks = Decomposition.quantised_chunk_sizes(
-        leaves, trees, dimension, maximum_imbalance=0.1
-    )
-    assert len(chunks) == trees
-    assert sum(chunks) == leaves
-    assert all(chunk >= 1 for chunk in chunks)
-    assert max(chunks) <= leaves / trees * 1.1 + 1.0
-
-
-def test_random_chunks_respect_the_tolerance():
-    generator = random.Random(42)
-    for _ in range(200):
-        dimension = generator.choice([2, 3])
-        trees = generator.randint(2, 60)
-        leaves = generator.randint(trees, 40000)
-        tolerance = generator.choice([0.0, 0.05, 0.1, 0.3])
-        chunks = Decomposition.quantised_chunk_sizes(
-            leaves, trees, dimension, tolerance
-        )
-        assert sum(chunks) == leaves
-        assert min(chunks) >= 1
-        assert max(chunks) <= leaves / trees * (1.0 + tolerance) + 1.0
-
-
-def test_zero_tolerance_is_the_equidistant_decomposition():
-    chunks = Decomposition.quantised_chunk_sizes(19683, 12, 3, maximum_imbalance=0.0)
-    assert sorted(chunks) == sorted(Decomposition._equidistant_chunks(19683, 12))
-
-
-def test_perfectly_quantised_mesh_gets_the_coarsest_granularity():
-    # 19683 leaves over 27 trees: 729 = 27^2 leaves each, i.e. one cell of the coarsest level
-    assert Decomposition.quantised_chunk_sizes(19683, 27, 3) == [729] * 27
-
-
-def test_the_coarsest_granularity_which_fits_the_window_is_used():
-    # The optimum is 1640.25. The multiples of 729 (1458, 2187) are outside of the window of ten percent,
-    # i.e. we use multiples of 27, and all chunks except the last are multiples of 27.
-    chunks = Decomposition.quantised_chunk_sizes(19683, 12, 3)
-    assert all(chunk % 27 == 0 for chunk in chunks)
-    # With a window of 25 percent, 1458 = 2 * 729 is admissible
-    wide = Decomposition.quantised_chunk_sizes(19683, 12, 3, maximum_imbalance=0.25)
-    assert wide.count(1458) > 0
-    assert max(wide) <= 19683 / 12 * 1.25 + 1
-
-
-def test_chunks_start_at_multiples_of_their_granularity():
-    # Coarse chunks first: the offset of each chunk is a multiple of the granularity of its chunk
-    chunks = Decomposition.quantised_chunk_sizes(26833, 12, 3, maximum_imbalance=0.1)
-    offset = 0
-    for chunk in chunks[:-1]:
-        granularity = 1
-        while chunk % (granularity * 27) == 0:
-            granularity *= 27
-        assert offset % granularity == 0
-        offset += chunk
-
-
-def test_old_decomposition_was_worse_than_the_new_one():
-    # The old algorithm gave 1.33 times the optimum for these numbers
-    chunks = Decomposition.quantised_chunk_sizes(19683, 12, 3)
-    assert max(chunks) / (19683 / 12) < 1.01
-
-
-def test_cuts_move_onto_the_coarsest_multiples_first():
-    # 3d, 12 trees of 1640.25 leaves: k=3 (19683) has no multiple in any window. Eight cuts reach a
-    # multiple of 729 (k=2), the other three only one of 27 (k=1).
-    chunks = Decomposition.quantised_chunk_sizes(19683, 12, 3, maximum_imbalance=0.2)
-    assert len(chunks.fixed_ends) == 11
-    assert all(end % 27 == 0 for end in chunks.fixed_ends)
-    assert sum(1 for end in chunks.fixed_ends if end % 729 == 0) == 8
-    assert all(0.8 * 19683 / 12 <= chunk <= 1.2 * 19683 / 12 for chunk in chunks)
-
-
-def test_multiples_refer_to_the_position_along_the_whole_curve():
-    chunks = Decomposition.quantised_chunk_sizes(729, 4, 2, 0.2, offset=100)
-    assert len(chunks.fixed_ends) > 0
-    assert all((100 + end) % 9 == 0 for end in chunks.fixed_ends)
-
-
-def test_quantised_splitting_of_a_tree():
-    tree = regular_tree(2, 3)
-    chunks = Decomposition.quantised_splitting(tree, number_of_subtrees=4)
-    assert sum(chunks) == 729
-    # Cuts along the curve at 162, 369 and 567, i.e. multiples of 9; tree 0 has the last chunk
-    assert chunks == [162, 162, 207, 198]
-    assert chunks.fixed_ends == [162, 369, 567]
-    assert Decomposition.quantised_splitting(tree, number_of_subtrees=1) == ("", "")
 
 
 # Along the curve

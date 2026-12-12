@@ -262,7 +262,7 @@ def balance_neighbouring_chunks(
 
     @image html offline-lb-neighbour-balancing-history.png
 
-    The effect on the quantised decomposition for the single black hole with one level of
+    The effect on the multiscale quantised decomposition for the single black hole with one level of
     adaptive refinement and eight trees (no decomposition asks for this pass on its own,
     see the ADR toolbox/loadbalancing/adrs/0006):
 

@@ -2,7 +2,7 @@
 # use, please see the copyright notice at www.peano-framework.org
 """!
 
-Third pass of the quantised decomposition: multiscale tree topology (chains of partitions)
+Third pass of the offline decomposition: multiscale tree topology (chains of partitions)
 
 See the ADR toolbox/loadbalancing/adrs/0003. After the bottom-up propagation, each tree is
 a union of few root cells, and tree 0 hands over all of them. If a sequence of trees

@@ -2,7 +2,7 @@
 # use, please see the copyright notice at www.peano-framework.org
 """!
 
-Second pass of the quantised decomposition: bottom-up propagation
+Second pass of the offline decomposition: bottom-up propagation
 
 See the ADR toolbox/loadbalancing/adrs/0003. split_tree() colours the leaves. The ancestors of
 the leaves remain with tree 0, i.e. each leaf of a tree is a root cell of its own: when the

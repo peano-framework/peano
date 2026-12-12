@@ -34,8 +34,8 @@ coarser cell's closure, i.e. no later step can undo what an earlier one has achi
   available for finer cells anymore.
 - Greedy: each cell is visited once, and only the cuts inside the cell move. We do not shift neighbouring
   cuts to make room for a move which the window forbids.
-- Resolution transitions and multiples of @f$ 3^{kd} @f$ play no role anymore. `quantised_splitting()` is
-  unchanged.
+- Resolution transitions and multiples of @f$ 3^{kd} @f$ play no role anymore. `quantised_splitting()`,
+  which still snapped to such multiples, has been removed on 2026-12-12 (ADR 0003).
 
 ## Results
 
