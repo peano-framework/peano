@@ -85,7 +85,8 @@ unfolds and splits again, handing out the cells of the others once the mesh is t
 
 ### Composition
 
-`split_tree(..., bottom_up_propagation=False, multiscale_tree_topology=False)` runs the passes in this order after
+`split_tree(..., bottom_up_propagation=False, multiscale_tree_topology=False)` (today a
+`MultiscaleTreeTopology.Mode`, see ADR 0006) runs the passes in this order after
 the leaves have been distributed. Pass 1 is the `decomposition` argument. All defaults reproduce the
 behaviour before this ADR.
 

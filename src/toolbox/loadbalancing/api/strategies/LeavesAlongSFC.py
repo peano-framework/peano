@@ -197,6 +197,49 @@ def ends_on_transitions(sequence, ends) -> list[int]:
     ]
 
 
+def _boundaries_between(cells) -> list[int]:
+    """!
+    Positions along the curve at which the cell changes, including both ends
+
+    ## Arguments:
+
+    @param cells: [(int, tuple)]
+      Per leaf along the curve, the cell between which the decomposition cuts, i.e. the
+      atom.
+    """
+    return (
+        [0]
+        + [i for i in range(1, len(cells)) if cells[i] != cells[i - 1]]
+        + [len(cells)]
+    )
+
+
+def _colour_chunks(peano_tree: Tree, sequence, ends) -> None:
+    """!
+    Give the jth chunk of the leaves to tree j, and all other cells to tree 0
+
+    ## Arguments:
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree to update (modified in place).
+
+    @param sequence: [(int, tuple)]
+      Leaves as (level, index) along the curve.
+
+    @param ends: [int]
+      End of each chunk of the trees 1, 2, ...
+    """
+    weights, colours = TreeArrays.read_arrays(peano_tree)
+    for weight, colour in zip(weights, colours):
+        colour[weight == 1] = 0
+    start = 0
+    for subtree, end in enumerate(ends, start=1):
+        for level, index in sequence[start:end]:
+            colours[level][index] = subtree
+        start = end
+    TreeArrays.write_colours(peano_tree, weights, colours)
+
+
 def _balance_chunk_ends(
     ends,
     cells,
@@ -219,14 +262,9 @@ def _balance_chunk_ends(
     @param fixed_ends: [int]
       Ends which must not move.
     """
-    boundaries = (
-        [0]
-        + [i for i in range(1, len(cells)) if cells[i] != cells[i - 1]]
-        + [len(cells)]
-    )
     return NeighbourBalancing.balance_neighbouring_chunks(
         ends,
-        boundaries,
+        _boundaries_between(cells),
         len(cells),
         barriers=list(fixed_ends),
         cells_of_last_chunk_elsewhere=cells_of_tree_0_elsewhere,
@@ -239,6 +277,7 @@ def distribute_leaves_along_sfc(
     periodic_BC: list[bool] | None = None,
     atomic_cells: bool = True,
     align_with_coarse_cells: bool = False,
+    post_smoothing=None,
 ) -> tuple[bool, list[int]]:
     """!
     Hand the leaves of tree 0 out in chunks along the space-filling curve
@@ -269,6 +308,12 @@ def distribute_leaves_along_sfc(
       Move cuts to the edges of coarse cells afterwards, see
       NeighbourBalancing.align_with_coarse_cells(). Like the balancing of the sizes, this
       applies to a Decomposition.ChunkSizes only, i.e. never to a plain list.
+
+    @param post_smoothing: callable or None
+      Last step which may move the chunk ends, for any decomposition. It takes the
+      keyword arguments of NeighbourBalancing.balance_extreme_chunks_with_siblings()
+      apart from family and accept, plus colour_chunks, which takes ends and colours
+      the tree accordingly. It returns the new ends.
 
     @return (bool, [int])
       Whether there were leaves, and the number of leaves per tree.
@@ -302,13 +347,23 @@ def distribute_leaves_along_sfc(
             ends, atom_of_leaf, moved_nodes[0], fixed_ends
         )
 
+    if post_smoothing is not None:
+        ends = post_smoothing(
+            ends=ends,
+            boundaries=_boundaries_between(atom_of_leaf),
+            number_of_cells=len(sequence),
+            barriers=fixed_ends,
+            cells_of_last_chunk_elsewhere=moved_nodes[0],
+            colour_chunks=lambda candidate: _colour_chunks(
+                peano_tree, sequence, candidate
+            ),
+        )
+
     start = 0
     for subtree, end in enumerate(ends, start=1):
-        for level, index in sequence[start:end]:
-            colours[level][index] = subtree
         moved_nodes[subtree] += end - start
         start = end
     moved_nodes[0] += len(sequence) - start
 
-    TreeArrays.write_colours(peano_tree, weights, colours)
+    _colour_chunks(peano_tree, sequence, ends)
     return (True, moved_nodes)

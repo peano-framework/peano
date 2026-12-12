@@ -77,7 +77,7 @@ curve. Handing over the 27 cells does not make the two sizes (3294 and 3281) mor
 balancing rejects it.
 
 `NeighbourBalancing.align_with_coarse_cells()` runs after the size balancing if `split_tree()` is called
-with `multiscale_tree_topology=True`. From the coarsest to the finest level, it moves a cut within a cell
+with `multiscale_tree_topology` other than `Mode.Off`. From the coarsest to the finest level, it moves a cut within a cell
 to the closer edge of this cell for which no tree becomes bigger than the biggest one or smaller than the
 smallest one before the pass, and no tree becomes empty. Cuts on resolution transitions do not move. As the size balancing, it applies to the sizes of
 the splitting functions only (`ChunkSizes`), not to hand-written lists, and with a level-wise
@@ -117,3 +117,12 @@ multiscale quantised: 12 trees 1.007 / 1.085 / 1.002 / 1.002, 27 trees 1.011 / 1
 not been measured again.
 
 Not measured: runtimes, and the number of splits and virtual cells which the changed cuts imply.
+
+## Update 2026-12-12: post-smoothing between siblings
+
+`multiscale_tree_topology` of `split_tree()` is a `MultiscaleTreeTopology.Mode`. `OnWithPostSmoothing` adds
+`balance_extreme_chunks_with_siblings()` after pass 3: moves start at a largest or end at a smallest tree, donor
+and receiver have the same parent, all trees keep their parents, and the number of curve order violations does not
+grow. It applies to all decompositions, as the caller asks for it explicitly. Unlike
+`balance_neighbouring_chunks()`, it knows the tree topology and recolours the mesh for each candidate move, which
+makes it more expensive.

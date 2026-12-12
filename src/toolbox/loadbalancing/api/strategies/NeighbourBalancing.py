@@ -12,9 +12,11 @@ toolbox/loadbalancing/adrs/0006.
 
 Cuts which sit on a resolution transition never move, see the caller.
 
-There are two passes. balance_neighbouring_chunks() balances the sizes.
+There are three passes. balance_neighbouring_chunks() balances the sizes.
 align_with_coarse_cells() follows with the multiscale tree topology only: It moves cuts
 to the edges of coarse cells without making the largest or smallest chunk worse.
+balance_extreme_chunks_with_siblings() is an optional last step of the multiscale tree
+topology: It only serves the largest and smallest chunks.
 
 """
 
@@ -111,7 +113,15 @@ def _is_improvement(old_sizes, new_sizes):
     )
 
 
-def _find_move(cuts, sizes, boundaries, barriers, cells_of_last_chunk_elsewhere):
+def _find_move(
+    cuts,
+    sizes,
+    boundaries,
+    barriers,
+    cells_of_last_chunk_elsewhere,
+    pair_is_eligible=lambda donor, receiver: True,
+    accept=lambda ends: True,
+):
     """!
     First accepted move, trying the pairs with the largest difference first
 
@@ -130,6 +140,12 @@ def _find_move(cuts, sizes, boundaries, barriers, cells_of_last_chunk_elsewhere)
     @param cells_of_last_chunk_elsewhere: int
       Cells of the last chunk which are not part of the curve.
 
+    @param pair_is_eligible: callable
+      Whether cells may move from the donor to the receiver.
+
+    @param accept: callable
+      Final veto on the new ends of a move which improves the sizes.
+
     ## Returns:
 
     (donor, receiver, new cuts) or None.
@@ -140,7 +156,7 @@ def _find_move(cuts, sizes, boundaries, barriers, cells_of_last_chunk_elsewhere)
             (donor, receiver)
             for donor in chunks
             for receiver in chunks
-            if sizes[donor] > sizes[receiver]
+            if sizes[donor] > sizes[receiver] and pair_is_eligible(donor, receiver)
         ),
         key=lambda pair: (
             sizes[pair[1]] - sizes[pair[0]],
@@ -153,8 +169,12 @@ def _find_move(cuts, sizes, boundaries, barriers, cells_of_last_chunk_elsewhere)
         amount = max((sizes[donor] - sizes[receiver]) // 2, 1)
         while amount > 0:
             new_cuts = _shift_chain(cuts, donor, receiver, amount, boundaries, barriers)
-            if new_cuts is not None and _is_improvement(
-                sizes, _chunk_sizes(new_cuts, cells_of_last_chunk_elsewhere)
+            if (
+                new_cuts is not None
+                and _is_improvement(
+                    sizes, _chunk_sizes(new_cuts, cells_of_last_chunk_elsewhere)
+                )
+                and accept(new_cuts[1:-1])
             ):
                 return donor, receiver, new_cuts
             amount //= 2
@@ -324,6 +344,85 @@ def balance_neighbouring_chunks(
                     history,
                 )
     return cuts[1:-1]
+
+
+def balance_extreme_chunks_with_siblings(
+    ends,
+    boundaries,
+    number_of_cells: int,
+    family,
+    accept,
+    barriers=(),
+    cells_of_last_chunk_elsewhere: int = 0,
+):
+    """!
+
+    Let the largest and smallest chunks exchange cells with their siblings
+
+    Unlike balance_neighbouring_chunks(), a move has to start at a chunk of maximum size
+    or end at a chunk of minimum size, and donor and receiver have to be siblings. They
+    do not have to be neighbours along the curve: The chunks in between then pass cells
+    through (see _shift_chain()). Maximum and minimum refer to all chunks, i.e. if an
+    extreme chunk has no sibling which can help, the routine leaves it as it is.
+
+    A move is accepted under the conditions of balance_neighbouring_chunks() if accept()
+    agrees, too. Each accepted move makes the sorted sequence of sizes strictly smaller,
+    so the routine terminates.
+
+    ## Arguments:
+
+    @param ends: [int]
+      End of each chunk but the last one, as positions along the curve.
+
+    @param boundaries: [int]
+      Sorted positions to which a cut may move.
+
+    @param number_of_cells: int
+      Number of cells along the curve.
+
+    @param family: list
+      One entry per chunk. Chunks with equal entries are siblings. A chunk with None
+      has no siblings.
+
+    @param accept: callable
+      Takes the new ends and returns whether they are admissible.
+
+    @param barriers: [int]
+      Positions which no cut jumps over. A cut sitting on a barrier does not move.
+
+    @param cells_of_last_chunk_elsewhere: int
+      Cells of the last chunk which are not part of the curve.
+
+    ## Returns:
+
+    The new ends.
+
+    """
+    cuts = [0] + list(ends) + [number_of_cells]
+    barriers = set(barriers)
+    while True:
+        sizes = _chunk_sizes(cuts, cells_of_last_chunk_elsewhere)
+        largest, smallest = max(sizes), min(sizes)
+
+        def pair_is_eligible(donor, receiver):
+            return (
+                family[donor] is not None
+                and family[donor] == family[receiver]
+                and (sizes[donor] == largest or sizes[receiver] == smallest)
+            )
+
+        move = _find_move(
+            cuts,
+            sizes,
+            boundaries,
+            barriers,
+            cells_of_last_chunk_elsewhere,
+            pair_is_eligible,
+            accept,
+        )
+        if move is None:
+            return cuts[1:-1]
+        cuts = move[2]
 
 
 def _cell_of(cell, level: int):

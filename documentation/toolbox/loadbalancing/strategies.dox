@@ -187,11 +187,22 @@ digraph chains {
 The pictures show the single black hole with one level of adaptive refinement, eight trees and the
 multiscale quantised decomposition with post-smoothing switched on. Whether the better balance pays off in the runtime has not been measured.
 
-With `split_tree(..., multiscale_tree_topology=True)`, a second pass follows
+The parameter `multiscale_tree_topology` of `split_tree()` is a
+`MultiscaleTreeTopology.Mode`: `Off` (default), `On` or `OnWithPostSmoothing`.
+
+Unless it is `Off`, a second pass follows
 (NeighbourBalancing.align_with_coarse_cells()). A cut within a coarse cell leaves this cell to tree 0,
 as two trees hold leaves in it. The pass moves such a cut to an edge of the cell if no tree becomes bigger
 than the biggest one or smaller than the smallest one, coarsest cells first. It can make the sizes of two
 neighbouring trees less equal.
+
+With `OnWithPostSmoothing`, a last pass runs once the tree topology is known
+(NeighbourBalancing.balance_extreme_chunks_with_siblings()). It only moves leaves from
+a largest tree, or to a smallest one, and only between siblings, i.e. trees with the
+same parent. A move has to improve the sizes, every tree has to keep its parent, and
+the number of curve order violations must not grow. Tree 0 has no siblings. If it is
+the largest or smallest tree, it remains so, as it often is after the multiscale
+quantised decomposition.
 
 
 @anchor offline_lb_bottom_up

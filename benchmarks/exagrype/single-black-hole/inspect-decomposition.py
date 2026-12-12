@@ -44,6 +44,7 @@ import peano4.api
 import toolbox.loadbalancing.api.input.GridPatchFileReader as GridPatchFileReader
 import toolbox.loadbalancing.api.strategies.SplitTrees as SplitTrees
 import toolbox.loadbalancing.api.strategies.Decomposition as Decomposition
+import toolbox.loadbalancing.api.strategies.MultiscaleTreeTopology as MultiscaleTreeTopology
 import toolbox.loadbalancing.api.strategies.SplitPlan as SplitPlan
 import toolbox.loadbalancing.api.output.Hardcoded as Hardcoded
 
@@ -133,7 +134,11 @@ def decompose(arguments, strategy):
             tree,
             decomposition=decomposition,
             periodic_BC=[False, False, False],
-            multiscale_tree_topology=topology,
+            multiscale_tree_topology=(
+                MultiscaleTreeTopology.Mode.On
+                if topology
+                else MultiscaleTreeTopology.Mode.Off
+            ),
         )
     mesh_name = os.path.basename(arguments.mesh_file).split(".")[0]
     tree._name = f"{mesh_name}, {strategy}, {arguments.trees} trees"

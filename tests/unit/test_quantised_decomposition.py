@@ -178,7 +178,7 @@ def two_trees_per_cell(extra_trees):
     SplitTrees.split_tree(
         tree,
         decomposition=[729 - sum(sizes)] + sizes,
-        multiscale_tree_topology=True,
+        multiscale_tree_topology=MultiscaleTreeTopology.Mode.On,
     )
     return tree
 
@@ -241,7 +241,11 @@ def test_mixed_cells_without_tree_zero_get_a_parent_among_their_trees():
     assert SplitPlan.topology_depth(SplitPlan.extract_split_plan(tree)) == 1
 
     tree = regular_tree(2, 3)
-    SplitTrees.split_tree(tree, decomposition=sizes, multiscale_tree_topology=True)
+    SplitTrees.split_tree(
+        tree,
+        decomposition=sizes,
+        multiscale_tree_topology=MultiscaleTreeTopology.Mode.On,
+    )
     plan = SplitPlan.extract_split_plan(tree)
     assert SplitPlan.topology_depth(plan) == 2
     assert sum(1 for split in plan if split.parent != 0) == 3
@@ -303,7 +307,7 @@ def test_multiscale_tree_topologies_nest():
     SplitTrees.split_tree(
         tree,
         decomposition=[rest] + sizes,
-        multiscale_tree_topology=True,
+        multiscale_tree_topology=MultiscaleTreeTopology.Mode.On,
     )
     plan = SplitPlan.extract_split_plan(tree)
     assert SplitPlan.topology_depth(plan) == 3
@@ -413,5 +417,47 @@ def test_multiscale_quantised_splitting_on_an_adaptive_mesh():
     assert sum(chunks) == leaves
     assert all(0.5 * leaves / 4 <= chunk <= 1.5 * leaves / 4 for chunk in chunks)
     assert shared_cells(tree, chunks) < shared_cells(tree, equidistant)
-    SplitTrees.split_tree(tree, decomposition=chunks, multiscale_tree_topology=True)
+    SplitTrees.split_tree(
+        tree,
+        decomposition=chunks,
+        multiscale_tree_topology=MultiscaleTreeTopology.Mode.On,
+    )
     assert leaves_per_tree(tree) == list(chunks)
+
+
+def test_post_smoothing_balances_siblings_and_keeps_the_parents():
+    # Two heads of one cell of level 0 each (36 leaves) with one follower each (45 leaves),
+    # and two plain trees of 9 and 45 leaves which are children of tree 0, too
+    sizes = [36, 45, 36, 45, 9, 45]
+    results = {}
+    for mode in (
+        MultiscaleTreeTopology.Mode.On,
+        MultiscaleTreeTopology.Mode.OnWithPostSmoothing,
+    ):
+        tree = regular_tree(2, 3)
+        SplitTrees.split_tree(
+            tree,
+            decomposition=[729 - sum(sizes)] + sizes,
+            multiscale_tree_topology=mode,
+        )
+        plan = SplitPlan.extract_split_plan(tree)
+        assert SplitPlan.is_tree_topology(plan)
+        results[mode] = (leaves_per_tree(tree), SplitPlan.topology_depth(plan), plan)
+    before, after = results.values()
+    assert sum(after[0]) == 729
+    assert min(after[0]) >= min(before[0])
+    assert max(after[0]) <= max(before[0])
+    assert sorted(after[0], reverse=True) < sorted(before[0], reverse=True)
+    assert after[1] == before[1]
+    assert len(after[2]) == len(before[2])
+    # Tree 0 has no siblings
+    assert after[0][0] == before[0][0]
+
+
+def test_multiscale_tree_topology_has_to_be_a_mode():
+    with pytest.raises(TypeError):
+        SplitTrees.split_tree(
+            regular_tree(2, 2),
+            decomposition=[41, 40],
+            multiscale_tree_topology=True,
+        )

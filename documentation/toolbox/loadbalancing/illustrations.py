@@ -260,7 +260,7 @@ def flowchart_picture():
     ], green, 3.1)
     hierarchy = row(9.5, [("Hierarchy optimisation", "enable_optimize_hierarchy=True")], green, 5.6, True)
     roots = row(8.0, [("Bottom-up propagation", "pass 2 (always)")], green, 5.6)
-    topology = row(6.5, [("Multiscale tree topology", "pass 3: multiscale_tree_topology=True")], green, 5.6, True)
+    topology = row(6.5, [("Multiscale tree topology", "pass 3: multiscale_tree_topology=Mode.On")], green, 5.6, True)
     numbering = row(5.0, [("Renumbering", "renumber_in_issue_order()")], green, 5.6)
     plan = row(3.5, [("Plan", "extract_split_plan()")], yellow, 5.6)
     output = row(2.0, [("Output", "create_constructor_initialisation_string()\nassign_trees_to_ranks_round_Robin()")], yellow, 5.6)
@@ -424,7 +424,11 @@ def multiscale_picture():
         decomposition = [729 - sum(sizes)] + sizes
         SplitTrees.split_tree(
             tree, decomposition=decomposition,
-            multiscale_tree_topology=multiscale,
+            multiscale_tree_topology=(
+                MultiscaleTreeTopology.Mode.On
+                if multiscale
+                else MultiscaleTreeTopology.Mode.Off
+            ),
         )
         plan = SplitPlan.extract_split_plan(tree)
         mesh = figure.add_subplot(2, 2, 1 + column)

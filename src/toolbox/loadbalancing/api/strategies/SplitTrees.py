@@ -5,12 +5,18 @@ import yaml
 from ..Tree import Tree
 from .Utils import no_split_result
 
+from . import NeighbourBalancing
 from .LeavesAlongSFC import distribute_leaves_along_sfc
 from .BottomUpPropagation import bottom_up_propagation as _bottom_up_propagation
+from .MultiscaleTreeTopology import Mode as MultiscaleTreeTopologyMode
 from .MultiscaleTreeTopology import (
     multiscale_tree_topology as _multiscale_tree_topology,
 )
-from .SplitPlan import renumber_in_issue_order
+from .SplitPlan import (
+    curve_order_violations,
+    extract_split_plan,
+    renumber_in_issue_order,
+)
 
 
 def split_tree(
@@ -19,7 +25,7 @@ def split_tree(
     enable_optimize_hierarchy: bool = False,
     require_all_children_for_hierarchy_optimization: bool = True,
     periodic_BC: list[bool] | None = None,
-    multiscale_tree_topology: bool = False,
+    multiscale_tree_topology: MultiscaleTreeTopologyMode = MultiscaleTreeTopologyMode.Off,
     verbose: bool = False,
 ) -> tuple[str, str]:
     """!
@@ -34,7 +40,9 @@ def split_tree(
     3. bottom_up_propagation(): Hand the ancestors of the leaves to the tree of their
        descendants if all of them agree. Without it, the plan could not obey the rule of
        ADR 0005.
-    4. multiscale_tree_topology() (optional).
+    4. multiscale_tree_topology() (optional). With post-smoothing, the largest and
+       smallest trees then exchange leaves with their siblings, and the stages 2 to 4
+       run again.
     5. renumber_in_issue_order(): Number the trees in the order of their splits.
 
     ## Arguments:
@@ -61,13 +69,17 @@ def split_tree(
         along periodic boundaries on tree 0, too, and counts them towards
         tree 0's share. None means no periodic boundaries.
 
-    @param multiscale_tree_topology: bool
-        If True, additionally fuse the partitions into a multiscale tree
+    @param multiscale_tree_topology: MultiscaleTreeTopology.Mode
+        Unless Off, fuse the partitions into a multiscale tree
         topology of trees which fork one coarse cell and split again
         (MultiscaleTreeTopology.multiscale_tree_topology()). Stage 1 then also moves
         cuts to the edges of coarse cells where this does not harm the balance
         (NeighbourBalancing.align_with_coarse_cells()), so fewer coarse cells are
         shared between trees and remain on tree 0.
+        OnWithPostSmoothing adds
+        NeighbourBalancing.balance_extreme_chunks_with_siblings(): The largest and
+        smallest trees exchange leaves with trees which have the same parent, as long
+        as no tree changes its parent. Tree 0 has no siblings and keeps its share.
 
     @param verbose: bool
         If True, print the decomposition.
@@ -90,34 +102,115 @@ def split_tree(
 
 
     """
+    if not isinstance(multiscale_tree_topology, MultiscaleTreeTopologyMode):
+        raise TypeError(
+            "multiscale_tree_topology has to be a MultiscaleTreeTopology.Mode, "
+            f"not {multiscale_tree_topology!r}"
+        )
+    topology_is_on = multiscale_tree_topology != MultiscaleTreeTopologyMode.Off
+
+    def colour_inner_cells():
+        """! Stages 2 to 4, i.e. everything which follows the colouring of the leaves"""
+        if enable_optimize_hierarchy:
+            _optimize_hierarchy(
+                peano_tree,
+                require_all_children=require_all_children_for_hierarchy_optimization,
+            )
+
+        # Update tree metadata after all stages
+        peano_tree._subtree_count = len(decomposition)
+        peano_tree.update_split_pattern()
+        _bottom_up_propagation(peano_tree)
+        if topology_is_on:
+            _multiscale_tree_topology(peano_tree)
+
     has_leaves_to_split, moved_nodes = distribute_leaves_along_sfc(
         peano_tree,
         decomposition=decomposition,
         periodic_BC=periodic_BC,
-        align_with_coarse_cells=multiscale_tree_topology,
+        align_with_coarse_cells=topology_is_on,
+        post_smoothing=(
+            (
+                lambda **curve: _balance_with_siblings(
+                    peano_tree, colour_inner_cells, **curve
+                )
+            )
+            if multiscale_tree_topology
+            == MultiscaleTreeTopologyMode.OnWithPostSmoothing
+            else None
+        ),
     )
 
     if not has_leaves_to_split:
         return no_split_result("No leaf nodes found in subtree 0 to split.")
 
-    if enable_optimize_hierarchy:
-        _optimize_hierarchy(
-            peano_tree,
-            require_all_children=require_all_children_for_hierarchy_optimization,
-        )
-
-    # Update tree metadata after all stages
-    peano_tree._subtree_count = len(decomposition)
-    peano_tree.update_split_pattern()
-    _bottom_up_propagation(peano_tree)
-    if multiscale_tree_topology:
-        _multiscale_tree_topology(peano_tree)
+    colour_inner_cells()
     renumber_in_issue_order(peano_tree)
 
     if verbose:
         print(f"Splitting complete. Subtree count: {peano_tree._subtree_count}")
         print(f"Leaf decomposition: {moved_nodes}")
         print(f"Split pattern: {peano_tree._split_pattern}")
+
+
+def _balance_with_siblings(
+    peano_tree: Tree, colour_inner_cells, ends, colour_chunks, **curve
+) -> list[int]:
+    """!
+    Post-smoothing of the multiscale tree topology
+
+    Siblings are trees with the same parent in the split plan of the given ends. A move
+    of leaves is only accepted if all trees keep their parents and if the plan does not
+    get more SplitPlan.curve_order_violations(), which we find out by colouring the tree
+    with the new ends.
+
+    ## Arguments:
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree (its colouring is overwritten).
+
+    @param colour_inner_cells: callable
+      Colours the inner cells once the leaves have their trees.
+
+    @param ends: [int]
+      End of each chunk of the trees 1, 2, ...
+
+    @param colour_chunks: callable
+      Colours the leaves according to ends.
+
+    @param curve: dict
+      Further arguments of NeighbourBalancing.balance_extreme_chunks_with_siblings().
+
+    ## Returns:
+
+    The new ends.
+    """
+
+    def topology(candidate):
+        colour_chunks(candidate)
+        colour_inner_cells()
+        parents = {
+            split.target: split.parents for split in extract_split_plan(peano_tree)
+        }
+        return parents, len(curve_order_violations(peano_tree))
+
+    initial, initial_violations = topology(ends)
+
+    def accept(candidate):
+        parents, violations = topology(candidate)
+        return parents == initial and violations <= initial_violations
+
+    # Chunk i belongs to tree i+1. The last chunk is tree 0, which has no siblings.
+    family = [
+        tuple(initial[tree]) if tree in initial else None
+        for tree in range(1, len(ends) + 1)
+    ] + [None]
+    return NeighbourBalancing.balance_extreme_chunks_with_siblings(
+        ends,
+        family=family,
+        accept=accept,
+        **curve,
+    )
 
 
 def propagate_bottom_up(peano_tree: Tree) -> None:

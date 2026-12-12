@@ -21,6 +21,8 @@ and the head of the outer chain forks the head of the inner one.
 
 """
 
+import enum
+
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -29,6 +31,25 @@ from ..Tree import Tree
 from . import TreeArrays
 from .BottomUpPropagation import bottom_up_propagation
 from .SplitPlan import is_tree_topology, split_plan_of_colouring
+
+
+class Mode(enum.Enum):
+    """!
+    What split_tree() does about the multiscale tree topology
+
+    Off: The pass does not run.
+
+    On: multiscale_tree_topology().
+
+    OnWithPostSmoothing: As On. Afterwards, the largest and smallest trees exchange
+    leaves with their siblings, i.e. trees with the same parent, see
+    NeighbourBalancing.balance_extreme_chunks_with_siblings(). No tree changes its
+    parent.
+    """
+
+    Off = enum.auto()
+    On = enum.auto()
+    OnWithPostSmoothing = enum.auto()
 
 
 @dataclass

@@ -14,6 +14,7 @@ import pytest
 
 import toolbox.loadbalancing.api.input.RegularGridGenerator as RegularGridGenerator
 import toolbox.loadbalancing.api.strategies.Decomposition as Decomposition
+import toolbox.loadbalancing.api.strategies.MultiscaleTreeTopology as MultiscaleTreeTopology
 import toolbox.loadbalancing.api.strategies.LeavesAlongSFC as LeavesAlongSFC
 import toolbox.loadbalancing.api.strategies.NeighbourBalancing as NeighbourBalancing
 import toolbox.loadbalancing.api.strategies.SplitTrees as SplitTrees
@@ -182,7 +183,50 @@ def test_split_tree_aligns_with_the_multiscale_tree_topology_only(multiscale):
     )
     sizes = Decomposition.ChunkSizes([242, 244, 243])
     SplitTrees.split_tree(
-        tree, decomposition=sizes, multiscale_tree_topology=multiscale
+        tree,
+        decomposition=sizes,
+        multiscale_tree_topology=(
+            MultiscaleTreeTopology.Mode.On
+            if multiscale
+            else MultiscaleTreeTopology.Mode.Off
+        ),
     )
     result = sorted(int(size) for size in tree._split_pattern)
     assert result == ([243, 243, 243] if multiscale else [242, 243, 244])
+
+
+def test_extreme_chunks_exchange_cells_with_siblings_only():
+    boundaries = list(range(0, 33))
+    smooth = NeighbourBalancing.balance_extreme_chunks_with_siblings
+    # Sizes 14, 6, 6, 6: chunk 1 is the only sibling of the largest chunk
+    assert smooth(
+        [14, 20, 26], boundaries, 32, ["a", "a", "b", None], lambda _: True
+    ) == [
+        10,
+        20,
+        26,
+    ]
+    # Nobody is a sibling of the extreme chunks
+    family = [None, "a", "a", None]
+    assert smooth([14, 20, 26], boundaries, 32, family, lambda _: True) == [14, 20, 26]
+
+
+def test_extreme_chunks_ignore_the_other_pairs():
+    # Sizes 12, 4, 8, 6: chunks 2 and 3 are siblings but neither is the largest nor the smallest
+    ends = [12, 16, 24]
+    assert (
+        NeighbourBalancing.balance_extreme_chunks_with_siblings(
+            ends, list(range(31)), 30, [None, None, "a", "a"], lambda _: True
+        )
+        == ends
+    )
+
+
+def test_extreme_chunks_respect_the_veto():
+    ends = [14, 20, 26]
+    assert (
+        NeighbourBalancing.balance_extreme_chunks_with_siblings(
+            ends, list(range(33)), 32, ["a", "a", "a", None], lambda _: False
+        )
+        == ends
+    )

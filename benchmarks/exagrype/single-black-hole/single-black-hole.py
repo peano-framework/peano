@@ -73,6 +73,7 @@ import toolbox.loadbalancing.api.input.RegularGridGenerator as RegularGridGenera
 import toolbox.loadbalancing.api.input.GridPatchFileReader as GridPatchFileReader
 import toolbox.loadbalancing.api.strategies.SplitTrees as SplitTrees
 import toolbox.loadbalancing.api.strategies.Decomposition as Decomposition
+import toolbox.loadbalancing.api.strategies.MultiscaleTreeTopology as MultiscaleTreeTopology
 import toolbox.loadbalancing.api.output.Hardcoded as Hardcoded
 
 
@@ -109,6 +110,11 @@ RuntimeLoadBalancings = {
     "spread-out-once-grid-stagnates": "toolbox::loadbalancing::strategies::SpreadOutOnceGridStagnates",
 }
 
+MultiscaleTreeTopologyModes = {
+    "off": MultiscaleTreeTopology.Mode.Off,
+    "on": MultiscaleTreeTopology.Mode.On,
+    "on-with-post-smoothing": MultiscaleTreeTopology.Mode.OnWithPostSmoothing,
+}
 
 Verbosities = {mode.name.lower(): mode for mode in peano4.api.LoggerVerbosity}
 
@@ -276,8 +282,11 @@ def parse_arguments():
     )
     balancing.add_argument(
         "--multiscale-tree-topology",
-        action="store_true",
-        help="Third pass of the offline decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy. Trees which share a mixed cell without tree 0 form a hierarchy, too: one of them forks the others.",
+        nargs="?",
+        choices=list(MultiscaleTreeTopologyModes),
+        const="on",
+        default="off",
+        help="Third pass of the offline decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy. Trees which share a mixed cell without tree 0 form a hierarchy, too: one of them forks the others. The option without a value means on. on-with-post-smoothing: additionally, the largest and smallest trees exchange cells with trees which have the same parent.",
     )
     balancing.add_argument(
         "--trees",
@@ -531,7 +540,9 @@ def create_load_balancing(arguments):
         tree,
         decomposition=decomposition,
         periodic_BC=[False, False, False],
-        multiscale_tree_topology=arguments.multiscale_tree_topology,
+        multiscale_tree_topology=MultiscaleTreeTopologyModes[
+            arguments.multiscale_tree_topology
+        ],
     )
     destination_ranks = Hardcoded.assign_trees_to_ranks_round_Robin(
         number_of_subtrees=tree.number_of_subtrees, max_ranks=1
