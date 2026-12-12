@@ -40,14 +40,18 @@ def _projection(suffix):
     return f"Probe_{Scheme.PROJECTION_TASK_NAME.format(suffix)}"
 
 
-def _construct_time_step(solver, directory, periodic_BC=(False, False, False)):
+def _construct_time_step(
+    solver, directory, periodic_BC=(False, False, False), dimensions=3
+):
     """!
 
     The DSLHyPE kernels end up in directory/temporary/kernels, as only
     peano4.api.Project.generate() copies them into the output directory.
 
     """
-    exahype2_project = types.SimpleNamespace(periodic_BC=list(periodic_BC), _dimensions=3)
+    exahype2_project = types.SimpleNamespace(
+        periodic_BC=list(periodic_BC), _dimensions=dimensions
+    )
     peano_project = peano4.api.Project(["probe"], "probe", str(directory))
     peano_project.temporary_directory = str(directory / "temporary")
     time_step = peano4.api.taskgraph.Graph()
@@ -291,34 +295,35 @@ def test_stage_combinations_use_rows_of_butcher_tableau(tmp_path):
     assert final.output is solver._patch
 
 
-def test_kernels_are_generated_for_both_dimensions(tmp_path):
-    _construct_time_step(_solver(), tmp_path)
+@pytest.mark.parametrize("dimensions", [2, 3])
+def test_kernels_are_generated_for_the_dimension_of_the_project(tmp_path, dimensions):
+    _construct_time_step(_solver(), tmp_path, dimensions=dimensions)
     kernels = tmp_path / "temporary" / "kernels"
-    for name in [
-        "Probe_fd4_2d",
-        "Probe_fd4_3d",
-        "Probe_fd4_eigenvalue_2d",
-        "Probe_fd4_eigenvalue_3d",
-    ]:
-        assert (kernels / (name + ".h")).exists(), name
-        assert (kernels / (name + ".cpph")).exists(), name
+    other_dimensions = 5 - dimensions
+    for name in ["Probe_fd4", "Probe_fd4_eigenvalue"]:
+        assert (kernels / f"{name}_{dimensions}d.h").exists(), name
+        assert (kernels / f"{name}_{dimensions}d.cpp").exists(), name
+        assert not (kernels / f"{name}_{other_dimensions}d.h").exists(), name
     # The linear combination goes into the output directory straightaway
     for suffix in [".h", ".cpph"]:
         assert (
             tmp_path / "kernels" / ("rungekutta_linear_combination" + suffix)
         ).exists()
     wrapper = (kernels / "Probe_fd4.h").read_text()
-    assert '#include "Probe_fd4_2d.h"' in wrapper
-    assert '#include "Probe_fd4_eigenvalue_3d.h"' in wrapper
-    assert "Probe_rightHandSideWithFD4" in (kernels / "Probe_fd4_2d.cpph").read_text()
+    assert f'#include "Probe_fd4_{dimensions}d.h"' in wrapper
+    assert f'#include "Probe_fd4_eigenvalue_{dimensions}d.h"' in wrapper
+    assert (
+        "Probe_rightHandSideWithFD4"
+        in (kernels / f"Probe_fd4_{dimensions}d.cpp").read_text()
+    )
 
 
 def test_fixed_time_step_size_skips_eigenvalue(tmp_path):
     solver = _solver(time_step_size=0.01, boundary=None)
     tasks = _construct_time_step(solver, tmp_path, periodic_BC=(True, True, True))
     kernels = tmp_path / "temporary" / "kernels"
-    assert (kernels / "Probe_fd4_2d.h").exists()
-    assert not (kernels / "Probe_fd4_eigenvalue_2d.h").exists()
+    assert (kernels / "Probe_fd4_3d.h").exists()
+    assert not (kernels / "Probe_fd4_eigenvalue_3d.h").exists()
     assert not any(
         isinstance(action_set, exahype2.api.rkfd4.actionsets.ComputeMaxEigenvalue)
         for task in tasks.values()
@@ -345,10 +350,7 @@ def test_right_hand_side_uses_stage_time_stamp_and_estimate_slot(tmp_path):
     assert "getMinTimeStamp() + 0.6666666666666666 * timeStepSize" in body
     assert "fineGridCellProbeQRhsEstimates.value + 64;" in body
     assert "fineGridCellProbeQRhsEstimates.value + 256;" in body
-    assert (
-        "Probe_rightHandSideWithFD4<\n    4,\n    2,\n    2,\n    0\n>(\n    patchData,\n    [&]("
-        in body
-    )
+    assert "Probe_rightHandSideWithFD4(\n    patchData," in body
 
 
 def test_adaptive_time_stepping_requires_max_eigenvalue(tmp_path):
