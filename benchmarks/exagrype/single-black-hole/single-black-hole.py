@@ -273,7 +273,7 @@ def parse_arguments():
     balancing.add_argument(
         "--quantised-tolerance",
         type=float,
-        default=0.1,
+        default=0.5,
         help="Largest relative deviation of a quantised chunk from the optimum (--decomposition quantised and multiscale-quantised).",
     )
     balancing.add_argument(
