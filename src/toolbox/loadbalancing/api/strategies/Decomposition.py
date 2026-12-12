@@ -9,7 +9,6 @@ from collections import Counter
 
 from ..Tree import Tree
 from . import TreeArrays
-from .Utils import no_split_result
 
 
 class ChunkSizes(list):
@@ -56,16 +55,10 @@ def equidistant_splitting(
     @return ChunkSizes
       Number of leaves per tree.
     """
+    total_leaves = int(peano_tree.number_of_leaves)
+
     if number_of_subtrees <= 1:
-        return no_split_result(
-            f"No splitting requested (number_of_subtrees = {number_of_subtrees})."
-        )
-
-    total_leaves = peano_tree.number_of_leaves
-
-    if total_leaves == 0:
-        print("No leaf nodes found in subtree 0 to split.")
-        return (False, [])
+        return ChunkSizes([total_leaves])
 
     # Calculate how many leaves each subtree should get for balanced decomposition
     leaves_per_subtree, remaining_leaves = divmod(total_leaves, number_of_subtrees)
@@ -327,16 +320,10 @@ def multiscale_quantised_splitting(
     from . import LeavesAlongSFC
 
     assert maximum_imbalance >= 0.0, "maximum_imbalance has to be non-negative"
-    if number_of_subtrees <= 1:
-        return no_split_result(
-            f"No splitting requested (number_of_subtrees = {number_of_subtrees})."
-        )
-
     total_leaves = int(peano_tree.number_of_leaves)
 
-    if total_leaves == 0:
-        print("No leaf nodes found in subtree 0 to split.")
-        return (False, [])
+    if number_of_subtrees <= 1:
+        return ChunkSizes([total_leaves])
 
     weights, colours = TreeArrays.read_arrays(peano_tree)
     sequence, atoms, elsewhere = LeavesAlongSFC.leaves_along_curve(

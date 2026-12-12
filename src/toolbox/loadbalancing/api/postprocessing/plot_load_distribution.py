@@ -68,7 +68,7 @@ def plot_cells_per_rank( data: OutputFile,
                   label="#cells per tree on rank " + str(rank) )  
           
     if plot_remote_cells:
-      remote_cells = data.remote_cells_per_snapshot( rank )
+      remote_cells = data.virtual_cells_per_snapshot( rank )
       x_data_flattened, y_data_flattened = flatten( remote_cells )
       x_data_flattened, y_data_flattened = remove_duplicates( x_data_flattened, y_data_flattened )
       plt.scatter(x_data_flattened, 

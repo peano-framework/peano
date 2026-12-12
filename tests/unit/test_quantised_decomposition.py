@@ -472,3 +472,25 @@ def test_multiscale_tree_topology_has_to_be_a_mode():
             decomposition=[41, 40],
             multiscale_tree_topology=True,
         )
+
+
+@pytest.mark.parametrize(
+    "splitting",
+    [
+        Decomposition.equidistant_splitting,
+        Decomposition.multiscale_quantised_splitting,
+    ],
+)
+@pytest.mark.parametrize("mode", list(MultiscaleTreeTopology.Mode))
+def test_splitting_into_one_tree_leaves_all_cells_on_tree_0(splitting, mode):
+    tree = RegularGridGenerator(
+        max_level=2, dimensions=2, domain_offset=[0.0, 0.0], domain_size=[1.0, 1.0]
+    )
+
+    decomposition = splitting(tree, number_of_subtrees=1)
+    assert decomposition == [81]
+
+    SplitTrees.split_tree(tree, decomposition, multiscale_tree_topology=mode)
+    assert tree.number_of_subtrees == 1
+    assert list(tree._split_pattern) == [81]
+    assert SplitPlan.extract_split_plan(tree) == []

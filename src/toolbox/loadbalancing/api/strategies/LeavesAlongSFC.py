@@ -210,14 +210,18 @@ def _boundaries_between(cells) -> list[int]:
     )
 
 
-def _colour_chunks(peano_tree: Tree, sequence, ends) -> None:
+def _colour_chunks(peano_tree: Tree, original_colours, sequence, ends) -> None:
     """!
-    Give the jth chunk of the leaves to tree j, and all other cells to tree 0
+    Give the jth chunk of the leaves to tree j, and all other cells their original tree
 
     ## Arguments:
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
       Tree to update (modified in place).
+
+    @param original_colours: [numpy array]
+      Colours as returned by TreeArrays.read_arrays() before the first call. We start from
+      them, as the tree might hold the colouring of a former call.
 
     @param sequence: [(int, tuple)]
       Leaves as (level, index) along the curve.
@@ -225,9 +229,8 @@ def _colour_chunks(peano_tree: Tree, sequence, ends) -> None:
     @param ends: [int]
       End of each chunk of the trees 1, 2, ...
     """
-    weights, colours = TreeArrays.read_arrays(peano_tree)
-    for weight, colour in zip(weights, colours):
-        colour[weight == 1] = 0
+    weights, _ = TreeArrays.read_arrays(peano_tree)
+    colours = [colour.copy() for colour in original_colours]
     start = 0
     for subtree, end in enumerate(ends, start=1):
         for level, index in sequence[start:end]:
@@ -284,7 +287,8 @@ def distribute_leaves_along_sfc(
     end of a chunk is the boundary between two atoms which is closest to the prescribed end.
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
-      Tree to update (modified in place). All leaves belong to tree 0.
+      Tree to update (modified in place). Only the leaves of tree 0 are handed out, all
+      other cells keep their tree.
 
     @param decomposition: [int]
       Number of leaves per tree. If it is a Decomposition.ChunkSizes with balance_neighbours,
@@ -346,7 +350,7 @@ def distribute_leaves_along_sfc(
             number_of_cells=len(sequence),
             cells_of_last_chunk_elsewhere=moved_nodes[0],
             colour_chunks=lambda candidate: _colour_chunks(
-                peano_tree, sequence, candidate
+                peano_tree, colours, sequence, candidate
             ),
         )
 
@@ -356,5 +360,5 @@ def distribute_leaves_along_sfc(
         start = end
     moved_nodes[0] += len(sequence) - start
 
-    _colour_chunks(peano_tree, sequence, ends)
+    _colour_chunks(peano_tree, colours, sequence, ends)
     return (True, moved_nodes)
