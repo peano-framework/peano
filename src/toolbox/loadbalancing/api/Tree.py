@@ -1,8 +1,6 @@
 # This file is part of the ExaHyPE2 project. For conditions of distribution and
 # use, please see the copyright notice at www.peano-framework.org
 import numpy as np
-from .strategies.SFC import Peano_to_Cartesian_2d
-from .strategies.SFC import Peano_to_Cartesian_3d
 
 
 class Tree(object):
@@ -144,7 +142,6 @@ class Tree(object):
 		self._split_pattern	= [] # not yet calculated
 
 		self._max_level		= -1
-		self._weighted		= False
 
 
 	@property
@@ -215,9 +212,6 @@ Split pattern:	"""
 
 		self.update_split_pattern()
 
-		if self._weighted:
-			self.update_weight()
-
 
 	def read_in_level_array(self, input_level_arrays, subtree_id, level):
 		if self._dimension==2:
@@ -240,9 +234,6 @@ Split pattern:	"""
 		self._tree_arrays 	= input_artificial_arrays
 
 		self.update_split_pattern()
-
-		if self._weighted:
-			self.update_weight()
 
 
 	def update_split_pattern(self):
@@ -271,8 +262,3 @@ Split pattern:	"""
 								elif self._tree_arrays[level+1][3*a][3*b][3*c][0]==0: #no children
 									self._leaf_count += 1
 									self._split_pattern[self._tree_arrays[level][a][b][c][1]] += 1
-
-
-	def update_weight(self):
-		#todo
-		return 0

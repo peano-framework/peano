@@ -63,7 +63,7 @@ def _slice_polygons(leaves, tree, axis):
     axes = [a for a in range(3) if a != axis]
     polygons = []
     owners = []
-    for level, (mask, owner) in enumerate(leaves):
+    for mask, owner in leaves:
         n = mask.shape[0]
         index = [slice(None)] * 3
         index[axis] = n // 2
@@ -84,7 +84,7 @@ def _slice_polygons(leaves, tree, axis):
 def _2d_polygons(leaves, tree):
     polygons = []
     owners = []
-    for level, (mask, owner) in enumerate(leaves):
+    for mask, owner in leaves:
         n = mask.shape[0]
         h = [tree._domain_size[a] / n for a in range(2)]
         o = tree._domain_offset
@@ -130,7 +130,6 @@ def plot_decomposition(
       next to it (same name, extension .pdf).
     """
     import matplotlib.pyplot as plt
-    from matplotlib.collections import PolyCollection
     from matplotlib.colors import ListedColormap, BoundaryNorm
 
     number_of_trees = max(int(tree.number_of_subtrees), 1)

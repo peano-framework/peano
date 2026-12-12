@@ -8,8 +8,6 @@ class OutputFile(object):
     
     This class extracts all the load balancing-related information from
     an output file, i.e. is basically an abstraction of a file parser.
-    It also holds some very basic runtime data.
-    
     @param name File name
     """
     def __init__(self, 
@@ -49,25 +47,11 @@ class OutputFile(object):
             if self._verbose:
                 print( "code does not use MPI" )
             self._ranks = 1
-          if "build:" in line and "threads" in line: 
-            self._threads = int( line.split( "threads" )[0].split( "(" )[-1])
-            if self._verbose:
-                print( "code uses " + str(self._threads) + " threads per rank" )
-          if "manually reset number of threads used to" in line: 
-            self._threads = int( line.split( "to" )[1])
-            if self._verbose:
-                print( "code sets number of threads manually to " + str(self._threads) )
           if "build:" in line and "ranks)" in line: 
             self._ranks = int( line.split( "ranks)" )[0].split("(")[1])
             if self._verbose:
                 print( "code uses " + str(self._ranks) + " ranks" )
 
-          if "time stepping:" in line:
-            self._runtime = float( line.split( "time stepping:" )[1].split( "s")[0] )
-            if self._verbose:
-                print( "code runs for " + str(self._runtime) + "s" )
-
-                      
           if "toolbox::loadbalancing::dumpStatistics" in line:
               if "rank:" in line:
                   current_rank = int( line.split( "rank:" )[1].split(" ")[0] )
@@ -91,23 +75,6 @@ class OutputFile(object):
         return self._ranks 
         
 
-    @property
-    def threads_per_rank(self):
-        self.parse()
-        return self._threads
-
-
-    @property
-    def runtime(self):
-        """!
-        
-        Read out the total runtime 
-        
-        """
-        self.parse()
-        return self._runtime
-
-        
     def trees_per_snapshot( self, 
                             rank
                            ):
@@ -207,88 +174,3 @@ class OutputFile(object):
             new_entry = sum( snapshot_data )
             result.append(new_entry)
         return result
-
-
-    def min_local_cells_per_snapshot( self, 
-                                        rank
-                                       ):
-        """!
-        
-        Return the total number of cells per snapshot for this rank
-        
-        The total number of cells is an interesting quantity, as it allows
-        us to compare the load of different ranks.
-        
-        """
-        local_cell_per_snapshot = self.local_cells_per_snapshot( rank )
-        
-        result = [] 
-        for snapshot_data in local_cell_per_snapshot:
-            new_entry = min( snapshot_data )
-            result.append(new_entry)
-        return result
-
- 
-    def max_local_cells_per_snapshot( self, 
-                                        rank
-                                       ):
-        """!
-        
-        Return the total number of cells per snapshot for this rank
-        
-        The total number of cells is an interesting quantity, as it allows
-        us to compare the load of different ranks.
-        
-        """
-        local_cell_per_snapshot = self.local_cells_per_snapshot( rank )
-        
-        result = [] 
-        for snapshot_data in local_cell_per_snapshot:
-            new_entry = max( snapshot_data )
-            result.append(new_entry)
-        return result
-
-        
-    def min_virtual_cells_per_snapshot( self, 
-                                        rank
-                                       ):
-        """!
-        
-        Return the total number of cells per snapshot for this rank
-        
-        The total number of cells is an interesting quantity, as it allows
-        us to compare the load of different ranks.
-        
-        """
-        virtual_cell_per_snapshot = self.virtual_cells_per_snapshot( rank )
-        
-        result = [] 
-        for snapshot_data in virtual_cell_per_snapshot:
-            new_entry = min( snapshot_data )
-            result.append(new_entry)
-        return result
-
- 
-    def max_virtual_cells_per_snapshot( self, 
-                                        rank
-                                       ):
-        """!
-        
-        Return the total number of cells per snapshot for this rank
-        
-        The total number of cells is an interesting quantity, as it allows
-        us to compare the load of different ranks.
-        
-        """
-        virtual_cell_per_snapshot = self.virtual_cells_per_snapshot( rank )
-        
-        result = [] 
-        for snapshot_data in virtual_cell_per_snapshot:
-            new_entry = max( snapshot_data )
-            result.append(new_entry)
-        return result
-        
-        
-    def is_valid(self):
-        return hasattr(self, "_runtime")        
-        

@@ -1,6 +1,5 @@
 # This file is part of the ExaHyPE2 project. For conditions of distribution and
 # use, please see the copyright notice at www.peano-framework.org
-import numpy as np
 import sys, time, os
 import argparse
 
@@ -151,7 +150,6 @@ def main():
 
     if args.yaml_path != None:
         name = "YAML-"+os.path.basename(args.yaml_path)
-        filename = args.yaml_path
         tree = CustomGridGenerator(name=name, yaml_file_path=args.yaml_path)
         # Auto-detect dimensions from loaded tree if not specified
         if args.grid_dimensions is None:
@@ -161,14 +159,12 @@ def main():
             print("Error: -d/--dimensions is required when using grid patch files")
             sys.exit(1)
         name = "Files-"+args.file_path
-        filename = args.file_path
         tree = GridPatchFileReader(name=name, file_path=args.file_path, dimensions=args.grid_dimensions)
     elif args.max_level > 0:
         if args.grid_dimensions is None:
             print("Error: -d/--dimensions is required when generating regular grids")
             sys.exit(1)
         name = "Regular-Grid-Generator"
-        filename="TreeStructure"
         domain_offset = args.domain_offset or [0.0]
         domain_size = args.domain_size or [1.0]
         if len(domain_offset) == 1:

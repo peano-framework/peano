@@ -203,9 +203,9 @@ def flowchart_picture():
     """! Flow chart of the steps of the overview table. Alternatives are nodes of their own"""
     from matplotlib.patches import FancyBboxPatch
 
-    figure, ax = plt.subplots(figsize=(15, 15))
+    figure, ax = plt.subplots(figsize=(15, 13.8))
     ax.set_xlim(-0.2, 15.2)
-    ax.set_ylim(-0.9, 15.3)
+    ax.set_ylim(-0.9, 13.8)
     ax.axis("off")
     height = 0.95
     centre = 7.3
@@ -246,19 +246,18 @@ def flowchart_picture():
             ax.annotate("", xy=(x, y_bottom), xytext=junction, arrowprops=dict(arrowstyle="-|>", color="black", shrinkA=0))
         ax.scatter([junction[0]], [junction[1]], s=25, color="black", zorder=3)
 
-    input_row = row(14.4, [
+    input_row = row(12.9, [
         ("RegularGridGenerator", "regular mesh"),
         ("GridPatchFileReader", "GridPatchIndexFileReader\nmesh of a run"),
         ("CustomGridGenerator", "tree from a YAML file"),
     ], blue, 3.2)
-    sizes_row = row(12.7, [
+    sizes_row = row(11.2, [
         ("equidistant_splitting()", "same number of leaves"),
         ("multiscale_quantised_splitting()", "pass 1: fewer shared cells"),
     ], green, 3.6)
-    leaves_row = row(11.0, [
+    leaves_row = row(9.5, [
         ("split_tree()", "along the curve"),
     ], green, 3.1)
-    hierarchy = row(9.5, [("Hierarchy optimisation", "enable_optimize_hierarchy=True")], green, 5.6, True)
     roots = row(8.0, [("Bottom-up propagation", "pass 2 (always)")], green, 5.6)
     topology = row(6.5, [("Multiscale tree topology", "pass 3: multiscale_tree_topology=Mode.On")], green, 5.6, True)
     numbering = row(5.0, [("Renumbering", "renumber_in_issue_order()")], green, 5.6)
@@ -266,7 +265,7 @@ def flowchart_picture():
     output = row(2.0, [("Output", "create_constructor_initialisation_string()\nassign_trees_to_ranks_round_Robin()")], yellow, 5.6)
     run = row(0.5, [("Run", "C++ class Hardcoded issues the splits")], red, 5.6)
 
-    rows = [input_row, sizes_row, leaves_row, hierarchy, roots, topology, numbering, plan, output, run]
+    rows = [input_row, sizes_row, leaves_row, roots, topology, numbering, plan, output, run]
     for upper, lower in zip(rows, rows[1:]):
         connect(upper, lower)
 
@@ -298,7 +297,7 @@ def flowchart_picture():
     ax.annotate("", xy=(side_x - side_width / 2, 7.9), xytext=(leaves_row[-1][0] + 1.55, leaves_row[-1][1] - 0.2),
                 arrowprops=dict(arrowstyle="-|>", color="#7f6084", linestyle=":", shrinkA=2, shrinkB=2))
 
-    ax.text(-0.1, 15.2, "Offline load balancing: from the mesh to the splits of a run", fontsize=12, fontweight="bold", ha="left")
+    ax.text(-0.1, 13.6, "Offline load balancing: from the mesh to the splits of a run", fontsize=12, fontweight="bold", ha="left")
     ax.text(-0.1, -0.7, "Choose one node per row where a row has several. Dashed boxes are optional. Dotted arrows: look at the intermediate result. Green: toolbox.loadbalancing.api.strategies", fontsize=8, ha="left", color="dimgrey")
     figure.savefig(picture("flowchart"), dpi=110, bbox_inches="tight")
     plt.close(figure)

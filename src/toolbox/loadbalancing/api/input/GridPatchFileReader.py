@@ -319,7 +319,6 @@ def _tree_from_size_groups(name, dimensions, size_groups, domain_offset_argument
 			for m in range(dimensions):
 				if offset_tuple[m]<leftmost_offset[m]:
 					leftmost_offset[m]=offset_tuple[m]
-					leftmost_offset_key=offset
 
 	domain_offset = tuple(leftmost_offset)
 	domain_size = tuple(map(float, max_size_key.split()))

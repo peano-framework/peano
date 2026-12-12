@@ -4,7 +4,6 @@
 import os
 import yaml
 import numpy as np
-import re
 
 from ..Tree import Tree
 
@@ -409,9 +408,7 @@ def CustomGridGenerator(name, yaml_file_path):
     # (avoiding read_in_tree_from_artificial which hardcodes subtree_count = 1)
     peano_tree._tree_arrays = artificial_arrays
     peano_tree.update_split_pattern()
-    
-    if False:  # weighted is False for our case
-        peano_tree.update_weight()
+
     
     print(f"Custom tree generation completed successfully")
     print(f"  Tree: {peano_tree._name}")

@@ -21,8 +21,6 @@ from .SplitPlan import (
 def split_tree(
     peano_tree: Tree,
     decomposition,
-    enable_optimize_hierarchy: bool = False,
-    require_all_children_for_hierarchy_optimization: bool = True,
     periodic_BC: list[bool] | None = None,
     multiscale_tree_topology: MultiscaleTreeTopologyMode = MultiscaleTreeTopologyMode.Off,
     verbose: bool = False,
@@ -34,15 +32,13 @@ def split_tree(
 
     1. distribute_leaves_along_sfc(): Hand the leaves out to the subtrees depth-first
        along the Peano space-filling curve. This is the only traversal order.
-    2. _optimize_hierarchy() (optional): Further reduce split complexity by
-       promoting complete child sets up the hierarchy.
-    3. bottom_up_propagation(): Hand the ancestors of the leaves to the tree of their
+    2. bottom_up_propagation(): Hand the ancestors of the leaves to the tree of their
        descendants if all of them agree. Without it, the plan could not obey the rule of
        ADR 0005.
-    4. multiscale_tree_topology() (optional). With post-smoothing, one largest and one
+    3. multiscale_tree_topology() (optional). With post-smoothing, one largest and one
        smallest tree then exchange leaves with their neighbours along the curve, and the
-       stages 2 to 4 run again.
-    5. renumber_in_issue_order(): Number the trees in the order of their splits.
+       stages 2 and 3 run again.
+    4. renumber_in_issue_order(): Number the trees in the order of their splits.
 
     ## Arguments:
 
@@ -51,15 +47,6 @@ def split_tree(
 
     @param decomposition: list[int]
         Number of leaves per subtree.
-
-    @param enable_optimize_hierarchy: bool
-        If True, enable hierarchical optimisation to minimise split
-        operations through hierarchy lifting.
-
-    @param require_all_children_for_hierarchy_optimization: bool
-        Stage III guard for parent promotion. If True (default), a parent is
-        only considered if all 3^d children exist. If False, Stage III may
-        also promote mixed parents with partial child sets.
 
     @param periodic_BC: list[bool] | None
         One flag per axis. Peano never hands over cells along a periodic
@@ -111,14 +98,7 @@ def split_tree(
     topology_is_on = multiscale_tree_topology != MultiscaleTreeTopologyMode.Off
 
     def colour_inner_cells():
-        """! Stages 2 to 4, i.e. everything which follows the colouring of the leaves"""
-        if enable_optimize_hierarchy:
-            _optimize_hierarchy(
-                peano_tree,
-                require_all_children=require_all_children_for_hierarchy_optimization,
-            )
-
-        # Update tree metadata after all stages
+        """! Stages 2 and 3, i.e. everything which follows the colouring of the leaves"""
         peano_tree._subtree_count = len(decomposition)
         peano_tree.update_split_pattern()
         _bottom_up_propagation(peano_tree)
@@ -213,321 +193,6 @@ def _balance_with_relatives(
         parent=parent,
         accept=accept,
         **curve,
-    )
-
-
-def propagate_bottom_up(peano_tree: Tree) -> None:
-    """!
-
-    Propagate information bottom-up
-
-    This correponds to the second stage of the staged load-balancing workflow.
-
-    Propagate subtree assignments from leaves to internal nodes in a bottom-up pass.
-    For each existing non-leaf node, if all existing children belong to the same
-    subtree, assign the parent to that subtree.
-
-    ## Implementation
-
-    We work from finest to the coarsest level. On each level, we trigger an
-    iterative process (while loop) for each colour (tree number) `k` that we
-    find:
-
-    ### Check if all kids of one cell belong to the same tree
-
-    For a cell on level `level`, we run over all 3^d children (counter `child_a`
-    and `child_b`). There is a set, and we add all the child tree numbers to this
-    set. Once we have visited all children, we can check the set cardinality:
-    If the set cardinality equals 1, all children are assigned to the same
-    tree. We therefore can assign the parent to this tree number, too.
-
-    ### Make decision if to assign the parent
-
-    If all kids belong to the same tree, we can propagate this ownership one
-    level up. However, we do this for a tree `k` if and only if the following
-    tests pass:
-
-    There could be multiple nodes `k` within the tree that span all together a
-    forest of small trees. Let `max_k` be the maximum level of these root nodes
-    within the forest, and let `min_k` be the minimum level.
-
-    We assign an arbitrary node from another tree colour
-    the colour `k` if and only if
-
-    - `max_k - min_k` becomes smaller through the assignment, or;
-    - `max_k - min_k = 0` and we could group all root nodes of `k` into
-      k/3^d coarser nodes.
-
-    ###  Rationale
-
-    The reason is that we don't want to propagate too aggressively bottom-up.
-    Eventually, our goal is to introduce a hierarchy over the trees. For this,
-    it helps us if all the root nodes of tree `k` are on the same level. In this
-    case, we can determine (likely) one parent `k' and then tell `k' to fork x
-    times where x is the number of roots within the forest of `k`.
-
-    Therefore, we try to ensure that `max_k - min_k` becomes smaller and smaller.
-    This implies that, in an adaptive mesh, we try to group all the fine mesh
-    parts together first.
-
-    Eventually, all root nodes of the forest `k` will end up on the one and same
-    level. It could now be that we could move all of them one level up. This
-    is covered by the second case distinction.
-
-    @todo Dmitry the check above is not implemented yet an causes the algorithm
-                 to fail later on
-    ## Arguments:
-
-    @param peano_tree: Tree
-      Tree to update (modified in place).
-
-    ## Returns:
-
-    None.
-
-    ## Notes:
-
-    - Operates from finest internal level to root.
-    - Preserves node existence flags (`weight`).
-    - Parents with mixed-child subtree assignments remain unchanged.
-    - Intended to run after Stage I (`distribute_leaves_along_sfc()`).
-    """
-    print("Updating non-leaf node assignments to maintain tree topology...")
-
-    for level in range(
-        peano_tree._max_level - 2, -1, -1
-    ):  # Skip finest level (only leaves)
-        size = 3 ** (level + 1)
-
-        if peano_tree._dimension == 2:
-            for a in range(size):
-                for b in range(size):
-                    current_node = peano_tree._tree_arrays[level][a][b]
-                    if current_node[0] == 1:  # Node exists
-                        # Check children assignments
-                        child_subtrees = set()
-                        child_size = 3 ** (level + 2)
-
-                        # Collect subtree IDs of all existing children
-                        for child_a in range(3 * a, min(3 * (a + 1), child_size)):
-                            for child_b in range(3 * b, min(3 * (b + 1), child_size)):
-                                child_node = peano_tree._tree_arrays[level + 1][
-                                    child_a
-                                ][child_b]
-                                if child_node[0] == 1:  # Child exists
-                                    child_subtrees.add(child_node[1])
-
-                        # If all children belong to the same subtree, assign parent to that subtree
-                        if len(child_subtrees) == 1:
-                            target_subtree = list(child_subtrees)[0]
-                            peano_tree._tree_arrays[level][a][b] = (1, target_subtree)
-
-        elif peano_tree._dimension == 3:
-            for a in range(size):
-                for b in range(size):
-                    for c in range(size):
-                        current_node = peano_tree._tree_arrays[level][a][b][c]
-                        if current_node[0] == 1:  # Node exists
-                            # Check children assignments
-                            child_subtrees = set()
-                            child_size = 3 ** (level + 2)
-
-                            # Collect subtree IDs of all existing children
-                            for child_a in range(3 * a, min(3 * (a + 1), child_size)):
-                                for child_b in range(
-                                    3 * b, min(3 * (b + 1), child_size)
-                                ):
-                                    for child_c in range(
-                                        3 * c, min(3 * (c + 1), child_size)
-                                    ):
-                                        child_node = peano_tree._tree_arrays[level + 1][
-                                            child_a
-                                        ][child_b][child_c]
-                                        if child_node[0] == 1:  # Child exists
-                                            child_subtrees.add(child_node[1])
-
-                            # If all children belong to the same subtree, assign parent to that subtree
-                            if len(child_subtrees) == 1:
-                                target_subtree = list(child_subtrees)[0]
-                                peano_tree._tree_arrays[level][a][b][c] = (
-                                    1,
-                                    target_subtree,
-                                )
-
-    print("Non-leaf node assignment update completed.")
-
-
-def _optimize_hierarchy(peano_tree: Tree, require_all_children: bool = True) -> None:
-    """!
-    Stage III of the staged load-balancing workflow.
-
-        Minimise the total number of split operations whilst preserving load balance
-        established by Stage II. The algorithm lifts split decisions up the tree hierarchy
-        by promoting a parent on level L-1 to the dominant subtree among its children
-        on level L.
-
-        Hierarchy lifting is applicable when:
-        - All children of a parent exist (count equals 3^d, where d is the spatial
-            dimensions count: d=2 -> 9 children, d=3 -> 27 children)
-        - Children are mixed across at least two subtrees
-        - A dominant child subtree M exists (largest child count)
-        - The dominant subtree differs from the current parent subtree and yields a
-            reduction of lower-level split pressure
-
-        When these conditions are met, the parent is reassigned to the dominant subtree.
-        Remaining child subtrees stay on level L, but their source parent subtree is now
-        the updated one (which effectively moves part of splitting upwards).
-
-    The algorithm operates bottom-up from finest to coarsest level(s), iteratively
-    lifting applicable promotions until no further reductions are possible.
-
-    ## Arguments:
-
-    @param peano_tree: Tree
-      Tree to update (modified in place).
-      Required precondition: Stage II (bottom-up propagation) must have been
-      applied first to ensure non-leaf subtree consistency.
-
-    @param require_all_children: bool
-      If True (default), only promote parents whose
-      full 3^d child set exists. If False, also allow promotions for mixed
-      partial child sets.
-
-    ## Returns:
-
-    None.
-
-    ## Notes:
-
-    - This function is intended to run after `_propagate_bottom_up()`.
-    - Preserves node existence flags (`weight`).
-    - Modifies only subtree assignments to reduce split operation count.
-    - Multi-pass iteration allows cascading promotions up the tree.
-    - The "all children in one subtree" case is already resolved by Stage II;
-      Stage III primarily targets mixed-child parents.
-    """
-    print("Stage III: Optimising hierarchy to minimise split operations...")
-
-    dimensions = peano_tree._dimension
-    max_level = peano_tree._max_level
-    children_per_parent = 3**dimensions
-
-    def _dominant_subtree(child_subtrees: list[int], parent_subtree: int) -> int | None:
-        """
-        Pick a promotion target from mixed child subtree assignments.
-
-        Returns the dominant subtree id when promotion is beneficial, otherwise None.
-        """
-        if require_all_children and len(child_subtrees) != children_per_parent:
-            return None
-
-        counts: dict[int, int] = {}
-        for subtree in child_subtrees:
-            counts[subtree] = counts.get(subtree, 0) + 1
-
-        if len(counts) <= 1:
-            # Stage II already covers this case.
-            return None
-
-        # Deterministic tie-break: larger count first, then larger subtree id.
-        ranked = sorted(
-            counts.items(), key=lambda item: (item[1], item[0]), reverse=True
-        )
-        dominant_subtree, dominant_count = ranked[0]
-
-        if dominant_subtree == parent_subtree:
-            return None
-
-        # Do not move ownership "backward" to an earlier subtree.
-        if dominant_subtree < parent_subtree:
-            return None
-
-        parent_count = counts.get(parent_subtree, 0)
-        if dominant_count <= parent_count:
-            return None
-
-        return dominant_subtree
-
-    # Iterate until no more optimisations can be made
-    made_changes = True
-    pass_count = 0
-
-    while made_changes:
-        made_changes = False
-        pass_count += 1
-
-        # Work from finest internal level to root (bottom-up)
-        for level in range(max_level - 2, -1, -1):
-            size = 3 ** (level + 1)
-
-            if dimensions == 2:
-                for a in range(size):
-                    for b in range(size):
-                        parent_node = peano_tree._tree_arrays[level][a][b]
-                        if parent_node[0] != 1:  # Parent doesn't exist
-                            continue
-
-                        # Collect all children's subtree assignments
-                        child_subtrees = []
-                        child_size = 3 ** (level + 2)
-
-                        for child_a in range(3 * a, min(3 * (a + 1), child_size)):
-                            for child_b in range(3 * b, min(3 * (b + 1), child_size)):
-                                child_node = peano_tree._tree_arrays[level + 1][
-                                    child_a
-                                ][child_b]
-                                if child_node[0] == 1:  # Child exists
-                                    child_subtrees.append(child_node[1])
-
-                        target_subtree = _dominant_subtree(
-                            child_subtrees=child_subtrees,
-                            parent_subtree=parent_node[1],
-                        )
-
-                        if target_subtree is not None:
-                            peano_tree._tree_arrays[level][a][b] = (1, target_subtree)
-                            made_changes = True
-
-            elif dimensions == 3:
-                for a in range(size):
-                    for b in range(size):
-                        for c in range(size):
-                            parent_node = peano_tree._tree_arrays[level][a][b][c]
-                            if parent_node[0] != 1:  # Parent doesn't exist
-                                continue
-
-                            # Collect all children's subtree assignments
-                            child_subtrees = []
-                            child_size = 3 ** (level + 2)
-
-                            for child_a in range(3 * a, min(3 * (a + 1), child_size)):
-                                for child_b in range(
-                                    3 * b, min(3 * (b + 1), child_size)
-                                ):
-                                    for child_c in range(
-                                        3 * c, min(3 * (c + 1), child_size)
-                                    ):
-                                        child_node = peano_tree._tree_arrays[level + 1][
-                                            child_a
-                                        ][child_b][child_c]
-                                        if child_node[0] == 1:  # Child exists
-                                            child_subtrees.append(child_node[1])
-
-                            target_subtree = _dominant_subtree(
-                                child_subtrees=child_subtrees,
-                                parent_subtree=parent_node[1],
-                            )
-
-                            if target_subtree is not None:
-                                peano_tree._tree_arrays[level][a][b][c] = (
-                                    1,
-                                    target_subtree,
-                                )
-                                made_changes = True
-
-    print(
-        f"Hierarchy optimisation completed in {pass_count} pass(es). "
-        f"Total split operations reduced."
     )
 
 
