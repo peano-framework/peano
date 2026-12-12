@@ -43,6 +43,7 @@ Strategies = {
     "multiscale-quantised": "--decomposition multiscale-quantised",
     "multiscale-tree-topology": "--decomposition equidistant --multiscale-tree-topology",
     "multiscale-quantised+multiscale-tree-topology": "--decomposition multiscale-quantised --multiscale-tree-topology",
+    "multiscale-quantised+multiscale-tree-topology+post-smoothing": "--decomposition multiscale-quantised --multiscale-tree-topology on-with-post-smoothing",
 }
 
 

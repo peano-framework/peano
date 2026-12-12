@@ -21,6 +21,9 @@ of their root cells (bottom-up propagation).
   balance (--tolerance) allows.
 - multiscale-tree-topology: pass 3, equidistant chunk sizes.
 - multiscale-quantised+multiscale-tree-topology: passes 1 and 3.
+- multiscale-quantised+multiscale-tree-topology+post-smoothing: additionally, one largest
+  and one smallest tree exchange cells with their neighbours along the space-filling curve.
+  The tree topology does not change.
 
 For each strategy, the script prints the number of splits, the depth of the tree topology (1: all trees are
 children of tree 0), the levels on which the trees fork (the mesh has level 2 when it has 27 cells per axis),
@@ -49,12 +52,19 @@ import toolbox.loadbalancing.api.strategies.SplitPlan as SplitPlan
 import toolbox.loadbalancing.api.output.Hardcoded as Hardcoded
 
 
-## Strategy to (multiscale quantised chunk sizes, multiscale tree topology)
+## Strategy to (multiscale quantised chunk sizes, mode of the multiscale tree topology)
 Strategies = {
-    "equidistant": (False, False),
-    "multiscale-quantised": (True, False),
-    "multiscale-tree-topology": (False, True),
-    "multiscale-quantised+multiscale-tree-topology": (True, True),
+    "equidistant": (False, MultiscaleTreeTopology.Mode.Off),
+    "multiscale-quantised": (True, MultiscaleTreeTopology.Mode.Off),
+    "multiscale-tree-topology": (False, MultiscaleTreeTopology.Mode.On),
+    "multiscale-quantised+multiscale-tree-topology": (
+        True,
+        MultiscaleTreeTopology.Mode.On,
+    ),
+    "multiscale-quantised+multiscale-tree-topology+post-smoothing": (
+        True,
+        MultiscaleTreeTopology.Mode.OnWithPostSmoothing,
+    ),
 }
 Verbosities = {mode.name.lower(): mode for mode in peano4.api.LoggerVerbosity}
 
@@ -134,11 +144,7 @@ def decompose(arguments, strategy):
             tree,
             decomposition=decomposition,
             periodic_BC=[False, False, False],
-            multiscale_tree_topology=(
-                MultiscaleTreeTopology.Mode.On
-                if topology
-                else MultiscaleTreeTopology.Mode.Off
-            ),
+            multiscale_tree_topology=topology,
         )
     mesh_name = os.path.basename(arguments.mesh_file).split(".")[0]
     tree._name = f"{mesh_name}, {strategy}, {arguments.trees} trees"
@@ -161,7 +167,7 @@ def main():
     os.makedirs(arguments.output_directory, exist_ok=True)
 
     print(
-        f"{'strategy':<46} {'splits':>6} {'depth':>5} {'from 0':>6} {'fork levels':<12} {'max/opt':>8}  leaf cells per tree"
+        f"{'strategy':<60} {'splits':>6} {'depth':>5} {'from 0':>6} {'fork levels':<12} {'max/opt':>8}  leaf cells per tree"
     )
     for strategy in arguments.strategy:
         tree, configuration = decompose(arguments, strategy)
@@ -174,7 +180,7 @@ def main():
             str(level) for level in sorted({split.level for split in plan})
         )
         print(
-            f"{strategy:<46} {len(counts) - 1:>6} {depth:>5} {from_zero:>6} {levels:<12} "
+            f"{strategy:<60} {len(counts) - 1:>6} {depth:>5} {from_zero:>6} {levels:<12} "
             f"{max(counts) / optimum:>8.3f}  {counts}"
         )
 
