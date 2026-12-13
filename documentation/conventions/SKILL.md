@@ -49,6 +49,10 @@ Search for some common flaws in lots of projects:
    (module lists, queue names, accounts) do not belong into this repository. They live in repositories built on top of Peano.
    Flag any such file, and any documentation that refers to one. See the section "Repository organisation" of conventions.dox.
 
+9. Python docstrings open with `"""!`. Every argument is documented as `@param name: type`, with the description indented
+   on the following lines. Sections are Markdown headings such as `## Arguments:`, never `Args:` and the like, and their names
+   are spelled out wherever possible. Details are in the section on Python of conventions.dox.
+
 If we find such flaws, report them to the user.
 
 

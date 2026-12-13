@@ -5,7 +5,7 @@
 Integer view of the arrays of a toolbox.loadbalancing.api.Tree.Tree
 
 A tree holds one numpy array per level whose entries are tuples (weight, subtree).
-Python loops over such arrays are slow, and the passes of the quantised
+Python loops over such arrays are slow, and the passes of the offline
 decomposition (see the ADR toolbox/loadbalancing/adrs/0003) need to ask the same
 questions over and over again: which cells are leaves, do all children of a cell
 belong to the same tree, how many leaves are below a cell. The routines here convert

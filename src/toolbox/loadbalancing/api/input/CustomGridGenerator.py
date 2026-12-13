@@ -4,7 +4,6 @@
 import os
 import yaml
 import numpy as np
-import re
 
 from ..Tree import Tree
 
@@ -62,7 +61,8 @@ tree = CustomGridGenerator("MyCustomTree", "path/to/tree_structure.yaml")
 
 # Apply additional splitting
 from strategies.SplitTrees import split_tree
-split_tree(tree, number_of_subtrees=2)
+from strategies.Decomposition import equidistant_splitting
+split_tree(tree, equidistant_splitting(tree, 2))
 
 # Compare with original structure
 from visualize.TreeVisualizer import TreeVisualizer
@@ -103,7 +103,7 @@ See the load balancing API documentation for complete workflow integration detai
 """
 
 def parse_tuple_string(tuple_str):
-    """
+    """!
     Parse a string representation of a (weight, subtree_id) tuple.
     
     Supports various formats:
@@ -111,14 +111,18 @@ def parse_tuple_string(tuple_str):
     - "(1, 0)" - with spaces
     - "1,0" - without parentheses
     
-    Args:
-        tuple_str (str): String representation of the tuple
-        
-    Returns:
-        tuple: (weight, subtree_id) as integers
-        
-    Raises:
-        ValueError: If the string cannot be parsed as a valid tuple
+    ## Arguments:
+
+    @param tuple_str: str
+      String representation of the tuple
+
+    ## Returns:
+
+    tuple: (weight, subtree_id) as integers
+
+    ## Raises:
+
+    ValueError: If the string cannot be parsed as a valid tuple
     """
     # Remove parentheses and whitespace, then split by comma
     clean_str = tuple_str.strip().strip('()').replace(' ', '')
@@ -137,7 +141,7 @@ def parse_tuple_string(tuple_str):
         raise ValueError(f"Cannot parse tuple from '{tuple_str}': {e}")
 
 def CustomGridGenerator(name, yaml_file_path):
-    """
+    """!
     Generate a Tree object by reading from a YAML file created by generate_tree_yaml().
     
     This function reconstructs the complete tree structure from a YAML file, including
@@ -189,43 +193,52 @@ def CustomGridGenerator(name, yaml_file_path):
     - Tuple format validation
     - Dimensional compatibility
     
-    Args:
-        name (str): Descriptive name for the loaded tree (overrides YAML name if desired)
-        yaml_file_path (str): Path to the YAML file containing tree structure
-        
-    Returns:
-        Tree: Reconstructed Tree object with complete structure
-        
-    Raises:
-        FileNotFoundError: If YAML file doesn't exist or isn't readable
-        yaml.YAMLError: If YAML file has syntax errors
-        KeyError: If required fields are missing from YAML structure
-        ValueError: If data formats are inconsistent or invalid
-        
-    Example:
-        ```python
-        # Load a previously saved tree structure
-        tree = CustomGridGenerator(
-            name="ReloadedTree",
-            yaml_file_path="TreeStructure_l4_s3_split.yaml"
-        )
-        
-        print(f"Loaded tree: {tree._name}")
-        print(f"Dimensions: {tree._dimension}D")
-        print(f"Levels: {tree._max_level}")
-        print(f"Leaf count: {tree._leaf_count}")
-        print(f"Subtrees: {tree._subtree_count}")
-        
-        # Apply additional processing
-        from strategies.SplitTrees import split_tree
-        split_tree(tree, number_of_subtrees=2)
-        ```
-        
-    Note:
-        - The function preserves all original spatial relationships and metadata
-        - Tree name can be overridden with the name parameter
-        - Large YAML files may require significant memory during reconstruction
-        - The reconstructed tree is functionally identical to the original
+    ## Arguments:
+
+    @param name: str
+      Descriptive name for the loaded tree (overrides YAML name if desired)
+
+    @param yaml_file_path: str
+      Path to the YAML file containing tree structure
+
+    ## Returns:
+
+    Tree: Reconstructed Tree object with complete structure
+
+    ## Raises:
+
+    FileNotFoundError: If YAML file doesn't exist or isn't readable
+    yaml.YAMLError: If YAML file has syntax errors
+    KeyError: If required fields are missing from YAML structure
+    ValueError: If data formats are inconsistent or invalid
+
+    ## Example:
+
+    ```python
+    # Load a previously saved tree structure
+    tree = CustomGridGenerator(
+        name="ReloadedTree",
+        yaml_file_path="TreeStructure_l4_s3_split.yaml"
+    )
+
+    print(f"Loaded tree: {tree._name}")
+    print(f"Dimensions: {tree._dimension}D")
+    print(f"Levels: {tree._max_level}")
+    print(f"Leaf count: {tree._leaf_count}")
+    print(f"Subtrees: {tree._subtree_count}")
+
+    # Apply additional processing
+    from strategies.SplitTrees import split_tree
+    from strategies.Decomposition import equidistant_splitting
+    split_tree(tree, equidistant_splitting(tree, 2))
+    ```
+
+    ## Notes:
+
+    - The function preserves all original spatial relationships and metadata
+    - Tree name can be overridden with the name parameter
+    - Large YAML files may require significant memory during reconstruction
+    - The reconstructed tree is functionally identical to the original
     """
     
     print(f"Loading custom tree '{name}' from YAML file: {yaml_file_path}")
@@ -395,9 +408,7 @@ def CustomGridGenerator(name, yaml_file_path):
     # (avoiding read_in_tree_from_artificial which hardcodes subtree_count = 1)
     peano_tree._tree_arrays = artificial_arrays
     peano_tree.update_split_pattern()
-    
-    if False:  # weighted is False for our case
-        peano_tree.update_weight()
+
     
     print(f"Custom tree generation completed successfully")
     print(f"  Tree: {peano_tree._name}")

@@ -154,85 +154,32 @@ class PlotPatchesOverFacesInPeanoBlockFormat(ActionSet):
     return False
 
 
-  """!
-  
-  Used if we have data associated with the cell centres of the small patch
-  associated with a face.
-  
-  """
-  __Template_TouchFaceFirstTime_CellPlot = """ 
-  int vertexIndices[TwoPowerD];
-  
-  const double PatchScaling = 1.0;
-
+  __Template_TouchFaceFirstTime_CellPlot = """
   assertion( _writer!=nullptr );
   assertion( _dataWriter!=nullptr );
-  
-  const int patchIndex = _writer->plotPatch(
-    marker.x() - marker.h() * PatchScaling * 0.5,
-    marker.h() * PatchScaling
+
+  ::toolbox::blockstructured::plotPatchCellData(
+    *_writer, *_dataWriter,
+    marker.x(), marker.h(), 1.0,
+    {{DOFS_PER_AXIS}}, {{UNKNOWNS}},
+    fineGridCell{{NAME}}.value{% if SELECT_DOFS is not none %},
+    std::array<int, {{SELECT_DOFS|length}}>{ {{SELECT_DOFS|join(", ")}} }{% endif %}
   );
- 
-  int cellIndex  = _dataWriter->getFirstCellWithinPatch(patchIndex);
-  int currentDoF = 0;
-  
-  dfor(k,{{DOFS_PER_AXIS}}) {
-    {% if SELECT_DOFS==None %}
-    {{DATATYPE}}* data = fineGridCell{{NAME}}.value + currentDoF;
-    {% else %}
-    {{DATATYPE}} data[] = { 
-        fineGridCell{{NAME}}.value[ currentDoF + {{SELECT_DOFS[0]}} ]
-      {% for i in SELECT_DOFS[1:] %}
-      , fineGridCell{{NAME}}.value[ currentDoF + {{i}} ]
-      {% endfor %}
-    };
-    {% endif %}
-    _dataWriter->plotCell( cellIndex, data );
-    cellIndex++;
-    currentDoF += {{UNKNOWNS}};
-  }
 """
 
 
-  """!
-  
-  Used if we have data associated with the vertices of the small patch
-  associated with a face.
-  
-  """
-  __Template_TouchFaceFirstTime_VertexPlot = """ 
-  int vertexIndices[TwoPowerD];
-  
-  const double PatchScaling = 1.0;
-
+  __Template_TouchFaceFirstTime_VertexPlot = """
   assertion( _writer!=nullptr );
   assertion( _dataWriter!=nullptr );
-  
-  const int patchIndex = _writer->plotPatch(
-    marker.x() - marker.h() * PatchScaling * 0.5,
-    marker.h() * PatchScaling
-  );
- 
-  int vertexIndex  = _dataWriter->getFirstVertexWithinPatch(patchIndex);
-  int currentDoF = 0;
-  
-  dfor(k,{{DOFS_PER_AXIS}}) {
-    {% if SELECT_DOFS==None %}
-    {{DATATYPE}}* data = fineGridCell{{NAME}}.value + currentDoF;
-    {% else %}
-    {{DATATYPE}} data[] = { 
-        fineGridCell{{NAME}}.value[ currentDoF + {{SELECT_DOFS[0]}} ]
-      {% for i in SELECT_DOFS[1:] %}
-      , fineGridCell{{NAME}}.value[ currentDoF + {{i}} ]
-      {% endfor %}
-    };
-    {% endif %}
-    _dataWriter->plotVertex( vertexIndex, data );
-    vertexIndex++;
-    currentDoF += {{UNKNOWNS}};
-  }
-"""
 
+  ::toolbox::blockstructured::plotPatchVertexData(
+    *_writer, *_dataWriter,
+    marker.x(), marker.h(), 1.0,
+    {{DOFS_PER_AXIS}}, {{UNKNOWNS}},
+    fineGridCell{{NAME}}.value{% if SELECT_DOFS is not none %},
+    std::array<int, {{SELECT_DOFS|length}}>{ {{SELECT_DOFS|join(", ")}} }{% endif %}
+  );
+"""
 
   __Template_BeginTraversal_Generic = """
   tarch::mpi::Lock lock( _semaphore );
@@ -315,6 +262,7 @@ class PlotPatchesOverFacesInPeanoBlockFormat(ActionSet):
     return """
 #include "tarch/plotter/griddata/blockstructured/PeanoTextPatchFileWriter.h"
 #include "tarch/plotter/SnapshotFileName.h"
+#include "toolbox/blockstructured/Plot.h"
 #include "tarch/multicore/Lock.h"
 #include "tarch/multicore/BooleanSemaphore.h"
 #include "tarch/mpi/Lock.h"

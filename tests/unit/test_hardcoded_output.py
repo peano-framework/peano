@@ -1,14 +1,24 @@
+import ast
+import re
+
 import pytest
 
 from toolbox.loadbalancing.api.input.RegularGridGenerator import RegularGridGenerator
 import toolbox.loadbalancing.api.output.Hardcoded as Hardcoded
 import toolbox.loadbalancing.api.strategies.Decomposition as Decomposition
+import toolbox.loadbalancing.api.strategies.SFC as SFC
 import toolbox.loadbalancing.api.strategies.SplitTrees as split_strategy
 
 
 def _split_regular_grid(number_of_subtrees, periodic_BC=None):
     """Split the 27x27 mesh of tutorial 35 into number_of_subtrees subtrees"""
-    tree = RegularGridGenerator(name="pytest-hardcoded", max_level=3, dimensions=2, domain_offset=[0.0, 0.0], domain_size=[1.0, 1.0])
+    tree = RegularGridGenerator(
+        name="pytest-hardcoded",
+        max_level=3,
+        dimensions=2,
+        domain_offset=[0.0, 0.0],
+        domain_size=[1.0, 1.0],
+    )
     split_strategy.split_tree(
         tree,
         decomposition=Decomposition.equidistant_splitting(
@@ -17,6 +27,13 @@ def _split_regular_grid(number_of_subtrees, periodic_BC=None):
         periodic_BC=periodic_BC,
     )
     return tree
+
+
+def _parse_splits(configuration):
+    """Entries of each Hardcoded::Split of the constructor argument, cells as lists"""
+    as_list = configuration.replace("{", "[").replace("}", "]")
+    as_list = re.sub(r"[^\[\], ]+", lambda token: repr(token.group(0)), as_list)
+    return ast.literal_eval(as_list)
 
 
 def _cells_per_subtree(tree, number_of_subtrees):
@@ -74,11 +91,10 @@ def test_single_marker_holds_for_all_splits():
         tree, [0, 0, 0], modes=Hardcoded.BottomUp
     )
     assert mode == "peano4::SplitInstruction::Mode::BottomUp"
-    assert (
-        configuration
-        == "{{0, 0, 0}, {182, 182, 182}, {0, 0, 0}, peano4::SplitInstruction::Mode::BottomUp, "
-            "{" + ", ".join([repr(1.0 / 27)] * 3) + "}}"
-    )
+    splits = _parse_splits(configuration)
+    assert [split[:5] for split in splits] == [
+        ["0", "182", "0", mode, repr(1.0 / 27)]
+    ] * 3
 
 
 def test_one_marker_per_split():
@@ -93,8 +109,9 @@ def test_one_marker_per_split():
         "peano4::SplitInstruction::Mode::AggressiveTopDown, "
         "peano4::SplitInstruction::Mode::BottomUp}"
     )
-    assert (mode + ", {") in configuration
-    assert configuration.endswith(", ".join([repr(1.0 / 27)] * 3) + "}}")
+    splits = _parse_splits(configuration)
+    assert "{" + ", ".join(split[3] for split in splits) + "}" == mode
+    assert [split[4] for split in splits] == [repr(1.0 / 27)] * 3
 
 
 @pytest.mark.parametrize("modes", [[Hardcoded.BottomUp], ["sideways"] * 3])
@@ -159,10 +176,60 @@ def test_maximum_mesh_width_is_absolute():
             peano_tree=tree, number_of_subtrees=4
         ),
     )
-    configuration, _ = Hardcoded.create_constructor_initialisation_string(tree, [0, 0, 0])
+    configuration, _ = Hardcoded.create_constructor_initialisation_string(
+        tree, [0, 0, 0]
+    )
     assert tree._domain_size == [172.0] * 3
     assert tree._domain_offset == [-86.0] * 3
-    assert f"{{{', '.join([repr(172.0 / 27.0)] * 3)}}}}}" in configuration
+    assert [split[4] for split in _parse_splits(configuration)] == [
+        repr(172.0 / 27.0)
+    ] * 3
+
+
+# ---------------------------------------------------------------------------
+# First and last cell of the new trees
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("dimensions", [2, 3])
+def test_first_and_last_cell_bound_the_new_tree_along_the_curve(dimensions):
+    """On a regular mesh, the named cells are the two ends of the tree's chunk of the curve."""
+    offset, size, cells_per_axis = -86.0, 172.0, 9
+    tree = RegularGridGenerator(
+        name="pytest-cells",
+        max_level=2,
+        dimensions=dimensions,
+        domain_offset=[offset] * dimensions,
+        domain_size=[size] * dimensions,
+    )
+    split_strategy.split_tree(
+        tree,
+        decomposition=Decomposition.equidistant_splitting(
+            peano_tree=tree, number_of_subtrees=4
+        ),
+    )
+    configuration, _ = Hardcoded.create_constructor_initialisation_string(
+        tree, [0, 0, 0]
+    )
+    to_cartesian = (
+        SFC.Peano_to_Cartesian_2d if dimensions == 2 else SFC.Peano_to_Cartesian_3d
+    )
+    curve = [
+        to_cartesian(position, cells_per_axis)
+        for position in range(cells_per_axis**dimensions)
+    ]
+    leaves = tree._tree_arrays[1]
+
+    splits = _parse_splits(configuration)
+    assert len(splits) == 3
+    for new_tree, split in enumerate(splits, start=1):
+        owned = [index for index in curve if leaves[index][1] == new_tree]
+        expected = [
+            [offset + (i + 0.5) * size / cells_per_axis for i in index]
+            for index in (owned[0], owned[-1])
+        ]
+        for centre, cell in zip(split[5:], expected):
+            assert [float(x) for x in centre] == pytest.approx(cell)
 
 
 @pytest.mark.parametrize(

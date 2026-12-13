@@ -120,6 +120,20 @@ def translate(graph, identifier):
 Please do not write `graph: peano4.api.taskgraph.Graph` without the
 `@param`: Doxygen then does not recognise the parameter description.
 
+Sections within a docstring are written as Markdown headings, such as
+`## Arguments:`, `## Returns:` or `## Notes:`. Do not use the plain
+`Args:` style: Doxygen does not render it as a section. Spell out the
+section names wherever possible, i.e. write `Arguments` rather than `Args`
+and `Parameters` rather than `Params`. The arguments follow their heading
+as `@param` statements:
+
+~~~~~~~~~~~~~~~~~~~~~~~
+  ## Arguments:
+
+  @param graph: peano4.api.taskgraph.Graph
+    The task graph to compile.
+~~~~~~~~~~~~~~~~~~~~~~~
+
 Cross-references to other parts of the code are written with `@ref`, never
 with `@see`, and use the fully qualified name of the target, so Doxygen can
 resolve them into links:

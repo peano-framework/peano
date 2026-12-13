@@ -2,7 +2,7 @@
 # use, please see the copyright notice at www.peano-framework.org
 """!
 
-Second pass of the quantised decomposition: bottom-up propagation
+Second pass of the offline decomposition: bottom-up propagation
 
 See the ADR toolbox/loadbalancing/adrs/0003. split_tree() colours the leaves. The ancestors of
 the leaves remain with tree 0, i.e. each leaf of a tree is a root cell of its own: when the
@@ -36,10 +36,6 @@ def bottom_up_propagation(peano_tree: Tree) -> int:
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
       Tree to update (modified in place), after the leaves have been distributed.
 
-    The tree remembers that it has been coloured (`_early_forks`), and
-    toolbox.loadbalancing.api.output.Hardcoded.create_constructor_initialisation_string()
-    then lets the trees fork as soon as the mesh has reached the level of their roots.
-
     @return int
       Number of cells which have changed their tree.
     """
@@ -65,5 +61,4 @@ def bottom_up_propagation(peano_tree: Tree) -> int:
         colours[level][uniform] = smallest[uniform]
 
     TreeArrays.write_colours(peano_tree, weights, colours)
-    peano_tree._early_forks = True
     return changed

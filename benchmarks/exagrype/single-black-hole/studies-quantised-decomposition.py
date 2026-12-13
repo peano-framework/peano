@@ -2,10 +2,10 @@
 # use, please see the copyright notice at www.peano-framework.org
 """!
 
-Study the three passes of the quantised decomposition on the single black hole
+Study the three passes of the offline decomposition on the single black hole
 
-ADR toolbox/loadbalancing/adrs/0003 splits the quantised decomposition into three passes
-(quantised chunk sizes, bottom-up propagation, multiscale tree topology). The script builds and
+ADR toolbox/loadbalancing/adrs/0003 splits the offline decomposition into three passes
+(multiscale quantised chunk sizes, multiscale tree topology). The script builds and
 runs the single black hole with each combination of the passes for the regular mesh (AMR 0)
 and one level of adaptive mesh refinement (AMR 1), and it reports
 
@@ -40,11 +40,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ## Name of the strategy to the arguments of single-black-hole.py
 Strategies = {
     "equidistant": "--decomposition equidistant",
-    "quantised": "--decomposition quantised",
-    "bottom-up-propagation": "--decomposition equidistant --bottom-up-propagation",
-    "quantised+bottom-up-propagation": "--decomposition quantised --bottom-up-propagation",
+    "multiscale-quantised": "--decomposition multiscale-quantised",
     "multiscale-tree-topology": "--decomposition equidistant --multiscale-tree-topology",
-    "quantised+multiscale-tree-topology": "--decomposition quantised --multiscale-tree-topology",
+    "multiscale-quantised+multiscale-tree-topology": "--decomposition multiscale-quantised --multiscale-tree-topology",
+    "multiscale-quantised+multiscale-tree-topology+post-smoothing": "--decomposition multiscale-quantised --multiscale-tree-topology on-with-post-smoothing",
 }
 
 

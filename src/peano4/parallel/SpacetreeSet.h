@@ -752,7 +752,8 @@ class peano4::parallel::SpacetreeSet: public tarch::services::Service {
      *
      * as last argument. Splits on the local node allow Peano to exploit more
      * cores on the node. The details of the total splitting procedure are
-     * discussed in @ref peano_domain_decomposition "Peano's generic domain decomposition" discussion.
+     * discussed in @ref peano_domain_decomposition "Peano's generic domain
+     * decomposition" discussion.
      *
      *
      * ## Reasons for unsuccessful splits
@@ -764,6 +765,25 @@ class peano4::parallel::SpacetreeSet: public tarch::services::Service {
      * It also fails to split (and consequently returns false) if the routine
      * peano4::parallel::Node::getInstance().reserveId() is unable to create
      * a new spacetree id.
+     *
+     *
+     * ## Ranges
+     *
+     * Without further ado, the new tree receives the next cells which the
+     * traversal meets, i.e. it depends on the traversal direction which cells
+     * these are. If you want particular cells, add a range to the instruction:
+     *
+     * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     * peano4::SplitInstruction instruction{numberOfCells, mode};
+     * instruction.range = peano4::SplitInstruction::CellRange{
+     *   firstCell, lastCell, widthOfTheseCells
+     * };
+     * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     *
+     * The new tree then only receives cells which lie between firstCell and
+     * lastCell along the Peano curve. The two can be inverted, i.e. it does
+     * not matter which one the traversal meets first. See
+     * peano4::SplitInstruction::CellRange.
      *
      *
      * @param treeId  Id of tree that should split, i.e. give away cells to a

@@ -34,8 +34,7 @@ Folder layout
 - `tests/unit/` holds the fast unit tests of the Python API.
 - `tests/integration/` holds integration tests of the Python API which do not
   compile code, such as the load balancing tests. Shared helpers live in
-  plain Python modules next to the tests, e.g.
-  [tree_builders.py](../../tests/integration/tree_builders.py).
+  plain Python modules next to the tests.
 - `tests/exaparty/` holds the ExaParty test cases. Every case directory has a
   run script which generates, compiles and runs the experiment.
   [tests/exaparty/test_exaparty.py](../../tests/exaparty/test_exaparty.py)

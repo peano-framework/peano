@@ -18,10 +18,15 @@ then consists of whole atoms and still balances the leaves, as the atoms carry t
 
 """
 
+from collections import Counter
+
+import itertools
 import numpy as np
 
 from ..Tree import Tree
 from . import TreeArrays
+from . import NeighbourBalancing
+from .Decomposition import ChunkSizes
 from .SFC import Cartesian_to_Peano_2d, Cartesian_to_Peano_3d
 
 
@@ -53,43 +58,41 @@ def atomic_level(peano_tree: Tree) -> int:
     return result
 
 
-def distribute_leaves_along_sfc(
+def leaves_along_curve(
     peano_tree: Tree,
-    decomposition,
+    weights,
+    colours,
     periodic_BC: list[bool] | None = None,
-    atomic_cells: bool = True,
-) -> tuple[bool, list[int]]:
+):
     """!
-    Hand the leaves of tree 0 out in chunks along the space-filling curve
+    Leaves of tree 0 in their order along the space-filling curve
 
-    Tree j with j>0 gets the jth chunk of the curve, and tree 0 keeps the rest, i.e. the tail of the
-    curve, and the leaves along periodic boundaries, which Peano never hands out. The size of a chunk is the size of the decomposition, i.e. tree 0 receives
-    what the decomposition prescribes for tree 0 in total only if the leaves along the periodic
-    boundaries are not counted twice. The chunks end between atoms (see atomic_level()) if atomic_cells holds: The
-    end of a chunk is the boundary between two atoms which is closest to the prescribed end. Without
-    atomic cells, a chunk ends after exactly the prescribed number of leaves.
+    ## Arguments:
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
-      Tree to update (modified in place). All leaves belong to tree 0.
+      Tree.
 
-    @param decomposition: [int]
-      Number of leaves per tree.
+    @param weights: [numpy array]
+      As returned by TreeArrays.read_arrays().
+
+    @param colours: [numpy array]
+      As returned by TreeArrays.read_arrays().
 
     @param periodic_BC: [bool] or None
-      One flag per axis. The leaves along periodic boundaries stay on tree 0.
+      One flag per axis. The leaves along periodic boundaries are not part of the curve.
 
-    @param atomic_cells: bool
-      Cut between the cells of the finest complete level only.
+    ## Returns:
 
-    @return (bool, [int])
-      Whether there were leaves, and the number of leaves per tree.
+    The leaves as (level, index), the atom of each of these leaves, and the number of
+    leaves of tree 0 which are not part of the curve. The atom of a leaf is its ancestor on the
+    finest complete level (see atomic_level()), or the leaf itself if it is not finer than that.
+
     """
     dimension = peano_tree._dimension
     maximum_level = peano_tree._max_level
     to_peano = Cartesian_to_Peano_2d if dimension == 2 else Cartesian_to_Peano_3d
-    weights, colours = TreeArrays.read_arrays(peano_tree)
     leaf_masks = TreeArrays.leaf_masks(weights)
-    atoms_level = atomic_level(peano_tree) if atomic_cells else None
+    atoms_level = atomic_level(peano_tree)
 
     keys = []
     leaves = []
@@ -100,52 +103,262 @@ def distribute_leaves_along_sfc(
             key = to_peano(index, size) * 3 ** (dimension * (maximum_level - 1 - level))
             keys.append(key)
             leaves.append((level, index))
-    if not leaves:
-        return (False, [0] * len(decomposition))
 
     order = np.argsort(np.array(keys, dtype=object), kind="stable")
-    moved_nodes = [0] * len(decomposition)
+    leaves_elsewhere = 0
     sequence = []
     atom_of_leaf = []
     for position in order:
         level, index = leaves[position]
         if _along_periodic_boundary(level, index, periodic_BC):
-            moved_nodes[0] += 1
+            leaves_elsewhere += 1
             continue
         sequence.append((level, index))
-        if atoms_level is None or level <= atoms_level:
+        if level <= atoms_level:
             atom_of_leaf.append((level, index))
         else:
             atom_of_leaf.append(
                 (atoms_level, tuple(i // 3 ** (level - atoms_level) for i in index))
             )
+    return sequence, atom_of_leaf, leaves_elsewhere
 
-    # The weights of the atoms along the curve
+
+def _atomic_chunk_ends(atom_of_leaf, chunks) -> list[int]:
+    """!
+    End of each chunk, moved to the closest boundary between two atoms
+
+    @param atom_of_leaf: list
+      Atom of each leaf along the curve.
+
+    @param chunks: [int]
+      Prescribed number of leaves per chunk.
+    """
     atom_ends = []
     for position, atom in enumerate(atom_of_leaf):
         if position == len(atom_of_leaf) - 1 or atom_of_leaf[position + 1] != atom:
             atom_ends.append(position + 1)
     boundaries = np.array([0] + atom_ends)
 
-    # Tree j > 0 gets [chunk_start[j], chunk_start[j+1]); tree 0 gets the rest
     ends = []
     previous = 0
     cumulative = 0
-    for chunk in decomposition[1:]:
+    for chunk in chunks:
         cumulative += chunk
         nearest = int(np.abs(boundaries - cumulative).argmin())
         end = max(int(boundaries[nearest]), previous)
-        end = min(end, len(sequence))
+        end = min(end, len(atom_of_leaf))
         ends.append(end)
         previous = end
+    return ends
 
+
+def _predominant_level(leaves):
+    """!
+    Level which most of the leaves have, or None without leaves
+
+    The finer level wins a tie.
+
+    @param leaves: [(int, tuple)]
+      Leaves as (level, index).
+    """
+    counts = Counter(level for level, _ in leaves)
+    return max(counts, key=lambda level: (counts[level], level), default=None)
+
+
+def ends_on_transitions(sequence, ends) -> list[int]:
+    """!
+    Chunk ends which sit on a resolution transition
+
+    The leaves left and right of such an end have different levels, and so have most leaves
+    of the two chunks which meet there. The first condition alone is not enough: the curve
+    leaves a refined region for a few coarse cells and comes back, which is no boundary
+    between two resolutions.
+
+    ## Arguments:
+
+    @param sequence: [(int, tuple)]
+      Leaves as (level, index) in the order in which they are handed out.
+
+    @param ends: [int]
+      End of each chunk but the last one.
+    """
+    cuts = [0] + list(ends) + [len(sequence)]
+    return [
+        cut
+        for left, cut, right in zip(cuts, cuts[1:], cuts[2:])
+        if 0 < cut < len(sequence)
+        and sequence[cut - 1][0] != sequence[cut][0]
+        and _predominant_level(sequence[left:cut])
+        != _predominant_level(sequence[cut:right])
+    ]
+
+
+def _boundaries_between(cells) -> list[int]:
+    """!
+    Positions along the curve at which the cell changes, including both ends
+
+    ## Arguments:
+
+    @param cells: [(int, tuple)]
+      Per leaf along the curve, the cell between which the decomposition cuts, i.e. the
+      atom.
+    """
+    return (
+        [0]
+        + [i for i in range(1, len(cells)) if cells[i] != cells[i - 1]]
+        + [len(cells)]
+    )
+
+
+def _colour_chunks(peano_tree: Tree, original_colours, sequence, ends) -> None:
+    """!
+    Give the jth chunk of the leaves to tree j, and all other cells their original tree
+
+    ## Arguments:
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree to update (modified in place).
+
+    @param original_colours: [numpy array]
+      Colours as returned by TreeArrays.read_arrays() before the first call. We start from
+      them, as the tree might hold the colouring of a former call.
+
+    @param sequence: [(int, tuple)]
+      Leaves as (level, index) along the curve.
+
+    @param ends: [int]
+      End of each chunk of the trees 1, 2, ...
+    """
+    weights, _ = TreeArrays.read_arrays(peano_tree)
+    colours = [colour.copy() for colour in original_colours]
     start = 0
     for subtree, end in enumerate(ends, start=1):
         for level, index in sequence[start:end]:
             colours[level][index] = subtree
+        start = end
+    TreeArrays.write_colours(peano_tree, weights, colours)
+
+
+def _balance_chunk_ends(
+    ends,
+    cells,
+    cells_of_tree_0_elsewhere: int,
+    fixed_ends=(),
+):
+    """!
+    Post-smooth the chunk ends, see NeighbourBalancing.balance_neighbouring_chunks()
+
+    @param ends: [int]
+      End of each chunk of the trees 1, 2, ...
+
+    @param cells: [(int, tuple)]
+      Per leaf along the curve, the cell between which the decomposition cuts, i.e. the
+      atom.
+
+    @param cells_of_tree_0_elsewhere: int
+      Cells of tree 0 which are not part of the curve.
+
+    @param fixed_ends: [int]
+      Ends which must not move.
+    """
+    return NeighbourBalancing.balance_neighbouring_chunks(
+        ends,
+        _boundaries_between(cells),
+        len(cells),
+        barriers=list(fixed_ends),
+        cells_of_last_chunk_elsewhere=cells_of_tree_0_elsewhere,
+    )
+
+
+def distribute_leaves_along_sfc(
+    peano_tree: Tree,
+    decomposition,
+    periodic_BC: list[bool] | None = None,
+    align_with_coarse_cells: bool = False,
+    post_smoothing=None,
+) -> tuple[bool, list[int]]:
+    """!
+    Hand the leaves of tree 0 out in chunks along the space-filling curve
+
+    Tree j with j>0 gets the jth chunk of the curve, and tree 0 keeps the rest, i.e. the tail of the
+    curve, and the leaves along periodic boundaries, which Peano never hands out. The size of a chunk is the size of the decomposition, i.e. tree 0 receives
+    what the decomposition prescribes for tree 0 in total only if the leaves along the periodic
+    boundaries are not counted twice. The chunks end between atoms (see atomic_level()): The
+    end of a chunk is the boundary between two atoms which is closest to the prescribed end.
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree to update (modified in place). Only the leaves of tree 0 are handed out, all
+      other cells keep their tree.
+
+    @param decomposition: [int]
+      Number of leaves per tree. If it is a Decomposition.ChunkSizes with balance_neighbours,
+      NeighbourBalancing moves the chunk ends afterwards, i.e. the trees do not get exactly
+      the prescribed sizes. Ends on a resolution transition (see ends_on_transitions()), and
+      the ends listed in its fixed_ends, do not move in this or in the alignment with coarse cells.
+
+    @param periodic_BC: [bool] or None
+      One flag per axis. The leaves along periodic boundaries stay on tree 0.
+
+    @param align_with_coarse_cells: bool
+      Move cuts to the edges of coarse cells afterwards, see
+      NeighbourBalancing.align_with_coarse_cells(). Like the balancing of the sizes, this
+      applies to a Decomposition.ChunkSizes only, i.e. never to a plain list.
+
+    @param post_smoothing: callable or None
+      Last step which may move the chunk ends, for any decomposition. It takes the
+      keyword arguments of NeighbourBalancing.balance_extreme_chunks_with_relatives()
+      apart from parent and accept, plus colour_chunks, which takes ends and colours
+      the tree accordingly. It returns the new ends. The fixed cuts do not apply to
+      this step.
+
+    @return (bool, [int])
+      Whether there were leaves, and the number of leaves per tree.
+    """
+    weights, colours = TreeArrays.read_arrays(peano_tree)
+    sequence, atom_of_leaf, leaves_elsewhere = leaves_along_curve(
+        peano_tree, weights, colours, periodic_BC
+    )
+    if not sequence and not leaves_elsewhere:
+        return (False, [0] * len(decomposition))
+
+    moved_nodes = [0] * len(decomposition)
+    moved_nodes[0] = leaves_elsewhere
+    fixed_ends = getattr(decomposition, "fixed_ends", [])
+
+    # Tree j > 0 gets [ends[j-1], ends[j]); tree 0 gets the rest
+    ends = _atomic_chunk_ends(atom_of_leaf, decomposition[1:])
+
+    # A fixed cut is a position along the curve before the cuts have been snapped to atoms.
+    # Neither of the two passes below moves it, or a cut which sits on a resolution transition.
+    planned_ends = itertools.accumulate(decomposition[1:])
+    fixed_ends = [
+        end for planned, end in zip(planned_ends, ends) if planned in fixed_ends
+    ] + ends_on_transitions(sequence, ends)
+
+    if getattr(decomposition, "balance_neighbours", False):
+        ends = _balance_chunk_ends(ends, atom_of_leaf, moved_nodes[0], fixed_ends)
+
+    if align_with_coarse_cells and isinstance(decomposition, ChunkSizes):
+        ends = NeighbourBalancing.align_with_coarse_cells(
+            ends, atom_of_leaf, moved_nodes[0], fixed_ends
+        )
+
+    if post_smoothing is not None:
+        ends = post_smoothing(
+            ends=ends,
+            boundaries=_boundaries_between(atom_of_leaf),
+            number_of_cells=len(sequence),
+            cells_of_last_chunk_elsewhere=moved_nodes[0],
+            colour_chunks=lambda candidate: _colour_chunks(
+                peano_tree, colours, sequence, candidate
+            ),
+        )
+
+    start = 0
+    for subtree, end in enumerate(ends, start=1):
         moved_nodes[subtree] += end - start
         start = end
     moved_nodes[0] += len(sequence) - start
 
-    TreeArrays.write_colours(peano_tree, weights, colours)
+    _colour_chunks(peano_tree, colours, sequence, ends)
     return (True, moved_nodes)
