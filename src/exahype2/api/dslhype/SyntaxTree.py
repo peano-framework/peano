@@ -74,6 +74,7 @@ class Node(ABC):
     output_format = None
     spaces_per_tab = 4
     use_accelerator = False
+    use_stdpar = False
     use_memory_manager = False
     mlir_id_count = 0	# We need a variable to keep track of the MLIR ids %0, %1 etc.
     type_map = {}
@@ -609,7 +610,10 @@ class FunctionDefinition(Node):
         statement_prints = [statement.print_cpp(current_indent + 1) for statement in self._body]
         argument_prints = [argument.print_cpp() for argument in self._arguments]
 
-        return f"""{namespace_header}
+        includes = ""
+        if Node.use_stdpar:
+            includes = '#pragma push_macro("validate")\n#undef validate\n#include <algorithm>\n#include <execution>\n#include <ranges>\n#pragma pop_macro("validate")\n'
+        return f"""{includes}{namespace_header}
 {template_string}{' ' * current_indent * Node.spaces_per_tab}{self._return_type.print_cpp()} {self.id}({', '.join(argument_prints)}) {{
 {os.linesep.join(statement_prints)}
 {' ' * current_indent * Node.spaces_per_tab}}}
@@ -2686,6 +2690,8 @@ class DataBlockUnaryMax:
         return TDataBlock(self._dataBlock._iteration_range, TFloat())
 
     def print_cpp(self, indent_level = 0):
+        if Node.use_stdpar:
+            return print_stdpar_loop_nest([self._loop], indent_level)
         return self._loop.print_cpp(indent_level)
     
     def print_omp(self, indent_level = 0):
@@ -4458,6 +4464,9 @@ class DataBlockConstructionFromFunction(Statement):
         self._loops.insert(0, self.initialisation)
 
     def print_cpp(self, indent_level = 0):
+        if Node.use_stdpar:
+            return f"""{self.memoryAllocation.print_cpp(indent_level)}
+{print_stdpar_loop_nest(self._loops, indent_level)}"""
         return f"""{self.memoryAllocation.print_cpp(indent_level)}
 {self.initialisation.print_cpp(indent_level)}"""
     
@@ -4741,6 +4750,29 @@ class Assignment(Statement):
 {self._rhs.print_tree(indent_level + 1)}"""
     
 
+def print_stdpar_loop_nest(loops, indent_level):
+    # Print nested For loops as ONE std::for_each over all their iterations.
+    # loops = the loops to merge, outermost first. The body is whatever is inside the innermost of them.
+    pad = ' ' * indent_level * Node.spaces_per_tab
+    sizes = [loop.get_interval_size().print_cpp() for loop in loops]
+    names = [loop.get_iteration_variable().print_cpp() for loop in loops]
+    total = " * ".join(f"({s})" for s in sizes)
+
+    lines = [pad + "{",
+             pad + f"    auto r = std::views::iota(0L, static_cast<long>({total}));",
+             pad + "    std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long stdparIndex) {"]
+    for d, name in enumerate(names):
+        inner = " * ".join(f"({s})" for s in sizes[d + 1:])
+        expr = f"stdparIndex / ({inner})" if inner else "stdparIndex"
+        if d > 0:
+            expr = f"({expr}) % ({sizes[d]})"
+        lines.append(pad + f"        const long {name} = {expr};")
+    for statement in loops[-1]._statements:
+        lines.append(statement.print_cpp(indent_level + 2))
+    lines += [pad + "    });", pad + "}"]
+    return os.linesep.join(lines)
+
+
 class DataBlockAssignment(Statement):
     def __init__(self, lhs: Expression, rhs: Expression):
         super().__init__()
@@ -4791,6 +4823,8 @@ class DataBlockAssignment(Statement):
         self._numDimensions = len(self._loops)
     
     def print_cpp(self, indent_level = 0):
+        if Node.use_stdpar:
+            return print_stdpar_loop_nest(self._loops[:-1], indent_level)
         return self._loop.print_cpp(indent_level)
     
     def print_omp(self, indent_level = 0):
