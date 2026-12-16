@@ -206,6 +206,7 @@ class SetupSimulationOverRegularGrid(Solver.GridConstruction):
                 self._solver._patch,
                 self._solver._patch_overlap_update,
                 guard=self._solver.grid_selector.createCellGuard(),
+                solver_name=self._solver.name,
                 includes=self._solver._get_default_includes() + self._solver.user_solver_includes,
             )
         )

@@ -1137,6 +1137,12 @@ void exagrype::ccz4::ThetaOutputNCP(double* NCPterm, const double* const Q, cons
     //if (NCPterm>0.0) std::cout<< NCPterm << std::endl; 
 }
 
+#if defined(GPUOffloadingOMP)
+#pragma omp declare target
+#pragma omp declare simd
+#elif defined (SharedOMP)
+#pragma omp declare simd
+#endif
 void exagrype::ccz4::maxEigenvalue(
         const double* const Q,
         int                 normal,
@@ -1154,7 +1160,16 @@ void exagrype::ccz4::maxEigenvalue(
   const double tempB = Q[17+normal];//DOT_PRODUCT(Q(18:20),nv(:))
   maxEigenvalue[0] = std::max({1.0, std::abs(-tempA-tempB), std::abs(tempA-tempB)});
 }
+#if defined(GPUOffloadingOMP)
+#pragma omp end declare target
+#endif
 
+#if defined(GPUOffloadingOMP)
+#pragma omp declare target
+#pragma omp declare simd
+#elif defined (SharedOMP)
+#pragma omp declare simd
+#endif
 //this version use alpha and phi
 template <bool SecondOrder>
 static void sourceImplementation(double* S, double* Saux, const double* const Q, const double* const Qaux,
@@ -1576,7 +1591,16 @@ static void sourceImplementation(double* S, double* Saux, const double* const Q,
         for (int i = 0; i < 3; i++) Saux[30+i] = dtPP[i];
     }
 }
+#if defined(GPUOffloadingOMP)
+#pragma omp end declare target
+#endif
 
+#if defined(GPUOffloadingOMP)
+#pragma omp declare target
+#pragma omp declare simd
+#elif defined (SharedOMP)
+#pragma omp declare simd
+#endif
 template <bool SecondOrder>
 static void ncpImplementation(double* BgradQ, double* BgradQaux, const double* const Q, const double* const Qaux, const double* const gradQ, const double* const gradQaux, const int normal,
       const exagrype::ccz4::LapseType CCZ4LapseType,
@@ -1977,8 +2001,16 @@ static void ncpImplementation(double* BgradQ, double* BgradQaux, const double* c
         for (int i = 0; i < 3; i++) BgradQaux[30+i] = -dtPP[i];
     }
 }
+#if defined(GPUOffloadingOMP)
+#pragma omp end declare target
+#endif
 
-
+#if defined(GPUOffloadingOMP)
+#pragma omp declare target
+#pragma omp declare simd
+#elif defined (SharedOMP)
+#pragma omp declare simd
+#endif
 void exagrype::ccz4::ncpFirstOrder(double* BgradQ, double* BgradQaux, const double* const Q, const double* const Qaux, const double* const gradQ, const double* const gradQaux, const int normal,
   const exagrype::ccz4::LapseType CCZ4LapseType,
   const double CCZ4c,
@@ -1990,8 +2022,16 @@ void exagrype::ccz4::ncpFirstOrder(double* BgradQ, double* BgradQaux, const doub
 ) {
   ncpImplementation<false>(BgradQ, BgradQaux, Q, Qaux, gradQ, gradQaux, normal, CCZ4LapseType, CCZ4c, CCZ4e, CCZ4f, CCZ4b, CCZ4s, CCZ4mu);
 }
+#if defined(GPUOffloadingOMP)
+#pragma omp end declare target
+#endif
 
-
+#if defined(GPUOffloadingOMP)
+#pragma omp declare target
+#pragma omp declare simd
+#elif defined (SharedOMP)
+#pragma omp declare simd
+#endif
 void exagrype::ccz4::ncpSecondOrder(double* BgradQ, const double* const Q, const double* const Qaux, const double* const gradQ, const double* const gradQaux, const int normal,
   const exagrype::ccz4::LapseType CCZ4LapseType,
   const double CCZ4c,
@@ -2003,8 +2043,16 @@ void exagrype::ccz4::ncpSecondOrder(double* BgradQ, const double* const Q, const
 ) {
   ncpImplementation<true>(BgradQ, nullptr, Q, Qaux, gradQ, gradQaux, normal, CCZ4LapseType, CCZ4c, CCZ4e, CCZ4f, CCZ4b, CCZ4s, CCZ4mu);
 }
+#if defined(GPUOffloadingOMP)
+#pragma omp end declare target
+#endif
 
-
+#if defined(GPUOffloadingOMP)
+#pragma omp declare target
+#pragma omp declare simd
+#elif defined (SharedOMP)
+#pragma omp declare simd
+#endif
 void exagrype::ccz4::sourceFirstOrder(double* S, double* Saux, const double* const Q, const double* const Qaux,
   const exagrype::ccz4::LapseType CCZ4LapseType,
   const double CCZ4c,
@@ -2021,8 +2069,16 @@ void exagrype::ccz4::sourceFirstOrder(double* S, double* Saux, const double* con
 ) {
   sourceImplementation<false>(S, Saux, Q, Qaux, CCZ4LapseType, CCZ4c, CCZ4e, CCZ4f, CCZ4b, CCZ4s, CCZ4itau, CCZ4eta, CCZ4k1, CCZ4k1Rescaled, CCZ4k2, CCZ4k3);
 }
+#if defined (GPUOffloadingOMP)
+#pragma omp end declare target
+#endif
 
-
+#if defined(GPUOffloadingOMP)
+#pragma omp declare target
+#pragma omp declare simd
+#elif defined (SharedOMP)
+#pragma omp declare simd
+#endif
 void exagrype::ccz4::sourceSecondOrder(double* S, const double* const Q, const double* const Qaux,
   const exagrype::ccz4::LapseType CCZ4LapseType,
   const double CCZ4c,
@@ -2039,3 +2095,6 @@ void exagrype::ccz4::sourceSecondOrder(double* S, const double* const Q, const d
 ) {
   sourceImplementation<true>(S, nullptr, Q, Qaux, CCZ4LapseType, CCZ4c, CCZ4e, CCZ4f, CCZ4b, CCZ4s, CCZ4itau, CCZ4eta, CCZ4k1, CCZ4k1Rescaled, CCZ4k2, CCZ4k3);
 }
+#if defined(GPUOffloadingOMP)
+#pragma omp end declare target
+#endif

@@ -48,6 +48,7 @@ class UpdateCellGPU(AbstractFVActionSet):
         """
         AbstractFVActionSet.__init__(self, solver)
         self.guard = guard
+        self.persistent_gpu_data_enabled = False
 
     def get_body_of_operation(self, operation_name):
         result = ""
@@ -64,6 +65,24 @@ class UpdateCellGPU(AbstractFVActionSet):
             has_parameters = len(solver.auxiliary_variables) > 0
             kernel_in  = "kernelIn.data()" if has_parameters else unknowns_in
             kernel_out = "kernelOut.data()" if has_parameters else unknowns_out
+            persistent_gpu_data_prefix = f"""if (QDeviceNumber != 0 && marker.hasBeenSkeletonCell() && marker.willBeSkeletonCell()){{
+    // Reallocate on device 0
+    fineGridCell{solver._patch.name}.reallocateOnDevice(0);
+    QDeviceNumber = 0;
+  }}
+  if (QWithHaloDeviceNumber != 0 && marker.hasBeenSkeletonCell() && marker.willBeSkeletonCell()){{
+    // Reallocate on device 0
+    double* originalQWithHaloPointer = {kernel_in};
+    fineGridCell{solver._patch_with_halo.name}.reallocateOnDevice(0);
+    tarch::accelerator::GPUMemoryManager::copyData({kernel_in}, originalQWithHaloPointer, inputStride * sizeof(double), 0, QWithHaloDeviceNumber);
+    QWithHaloDeviceNumber = 0;
+  }}
+  ::exahype2::CellData patchData({kernel_in}, marker.x(), marker.h(), timeStamp, timeStepSize, {kernel_out});
+  ::exahype2::CopyCellDataGPU temporaryPatchData(patchData, inputStride, outputStride, 0, 0);"""
+            non_persistent_gpu_data_prefix = f"""::exahype2::CellData patchData({kernel_in}, marker.x(), marker.h(), timeStamp, timeStepSize, {kernel_out});
+  ::exahype2::CopyCellDataGPU temporaryPatchData(patchData, inputStride, outputStride, 0, tarch::accelerator::Device::HostDevice);"""
+            persistent_gpu_data_suffix = ""
+            non_persistent_gpu_data_suffix = "temporaryPatchData.copyBackAndDestroy();"
             result = f"""
   #if Dimensions == 2
     int inputStride = {stride_per_dof} * {input_dofs_per_axis} * {input_dofs_per_axis};
@@ -77,10 +96,9 @@ class UpdateCellGPU(AbstractFVActionSet):
   double timeStepSize = repositories::{self._solver.get_name_of_global_instance()}.getMinTimeStepSize();
   {code_to_assemble_kernel_input(solver, "kernelIn", unknowns_in, solver.numerical_scheme.halo_size)}
   {code_to_allocate_kernel_output(solver, "kernelOut")}
-  ::exahype2::CellData patchData({kernel_in}, marker.x(), marker.h(), timeStamp, timeStepSize, {kernel_out});
-  ::exahype2::CopyCellDataGPU gpuPatchData(patchData, inputStride, outputStride);
+  {persistent_gpu_data_prefix if self.persistent_gpu_data_enabled else non_persistent_gpu_data_prefix}
   {self._solver.compute_kernel_call}
-  gpuPatchData.copyBackAndDestroy();
+  {persistent_gpu_data_suffix if self.persistent_gpu_data_enabled else non_persistent_gpu_data_suffix}
   {code_to_copy_back_kernel_output(solver, "kernelOut", unknowns_out)}
 
 """

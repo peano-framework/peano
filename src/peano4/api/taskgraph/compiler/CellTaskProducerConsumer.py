@@ -933,6 +933,7 @@ def _spawn_tasks(split_tasks, task_labels: "peano4.api.datamodel.DaStGen2"):
             first_name, last_name, children_name = _task_attribute_names(
                 task, action_set_index
             )
+            print ("Fist Name: ", first_name)
             task_labels.data.add_attribute(
                 dastgen2.attributes.Integer(name=first_name, initval="-1")
             )

@@ -147,46 +147,6 @@ void exahype2::CopyCellDataGPU<inType, outType>::copyBackAndDestroy() {
 #elif defined(GPUOffloadingOMP)
 #include <omp.h> 
 
-/*template<typename inType, typename outType>
-exahype2::CopyCellDataGPU<inType, outType>::CopyCellDataGPU(
-  const CellData<inType, outType>& cellData,
-  int inputPatchSize,
-  int outputPatchSize,
-  int device
-):
-  numberOfCells(cellData.numberOfCells),
-  memoryLocation(cellData.memoryLocation),
-  QInStride(inputPatchSize),
-  QOutStride(outputPatchSize),
-  targetDevice(device == -1 ? cellData.targetDevice : device)
-  {
-  QIn = (inType*)malloc(numberOfCells * QInStride * sizeof(inType));
-  QOut = (outType*)malloc(numberOfCells * QOutStride * sizeof(outType));
-  cellCentre    = cellData.cellCentre;
-  cellSize      = cellData.cellSize;
-  t             = cellData.t;
-  dt            = cellData.dt;
-  id            = cellData.id;
-  maxEigenvalue = cellData.maxEigenvalue;
-  QInHost = cellData.QIn;
-  QOutHost = cellData.QOut;
-  maxEigenvalueHost = cellData.maxEigenvalue;
-
-  for (int i = 0; i < numberOfCells; i++){
-    memcpy(&QIn[QInStride * i], QInHost[i], QInStride * sizeof(inType));
-  }
-}
-
-template<typename inType, typename outType>
-void exahype2::CopyCellDataGPU<inType, outType>::copyBackAndDestroy() {
-  for (int i = 0; i < numberOfCells; i++){
-    memcpy(QOutHost[i], &QOut[QOutStride * i], QOutStride * sizeof(outType));
-  }
-
-  free(QIn);
-  free(QOut);
-}*/
-
 template<typename inType, typename outType>
 exahype2::CopyCellDataGPU<inType, outType>::CopyCellDataGPU(
   const CellData<inType, outType>& cellData,
@@ -201,46 +161,40 @@ exahype2::CopyCellDataGPU<inType, outType>::CopyCellDataGPU(
   QOutStride(outputPatchSize),
   targetDevice(0)
   {
-  QIn           = tarch::accelerator::GPUMemoryManager::getInstance().allocate<inType>(cellData.numberOfCells * inputPatchSize, targetDevice);
-  QOut          = tarch::accelerator::GPUMemoryManager::getInstance().allocate<outType>(cellData.numberOfCells * outputPatchSize, targetDevice);
-  cellCentre    = tarch::accelerator::GPUMemoryManager::getInstance().allocate<tarch::la::Vector<Dimensions, double>>(cellData.numberOfCells, targetDevice);
-  cellSize      = tarch::accelerator::GPUMemoryManager::getInstance().allocate<tarch::la::Vector<Dimensions, double>>(cellData.numberOfCells, targetDevice);
-  t             = tarch::accelerator::GPUMemoryManager::getInstance().allocate<double>(cellData.numberOfCells, targetDevice);
-  dt            = tarch::accelerator::GPUMemoryManager::getInstance().allocate<double>(cellData.numberOfCells, targetDevice);
-  id            = tarch::accelerator::GPUMemoryManager::getInstance().allocate<int>(cellData.numberOfCells, targetDevice);
-  maxEigenvalue = tarch::accelerator::GPUMemoryManager::getInstance().allocate<double>(cellData.numberOfCells, targetDevice);
-  QInHost = cellData.QIn;
-  QOutHost = cellData.QOut;
-  maxEigenvalueHost = cellData.maxEigenvalue;
+    if (device == currentPatchDevice && cellData.numberOfCells == 1) {
+      QIn = cellData.QIn[0];
+      QOut = cellData.QOut[0];
+      QInHost = nullptr;
+      QOutHost = nullptr;
+    } else{
+      QIn           = tarch::accelerator::GPUMemoryManager::getInstance().allocate<inType>(cellData.numberOfCells * inputPatchSize, targetDevice);
+      QOut          = tarch::accelerator::GPUMemoryManager::getInstance().allocate<outType>(cellData.numberOfCells * outputPatchSize, targetDevice);
+      QInHost = cellData.QIn;
+      QOutHost = cellData.QOut;
 
-  for (int i = 0; i < numberOfCells; i++){
-    if (currentPatchDevice != tarch::accelerator::Device::HostDevice) {
-      tarch::accelerator::GPUMemoryManager::copyData(&QIn[i * QInStride], cellData.QIn[i], QInStride * sizeof(inType), targetDevice, currentPatchDevice);
-    } else {
-      tarch::accelerator::GPUMemoryManager::copyData(&QIn[i * QInStride], cellData.QIn[i], QInStride * sizeof(inType), targetDevice, omp_get_initial_device());
+      for (int i = 0; i < numberOfCells; i++){
+        if (currentPatchDevice != tarch::accelerator::Device::HostDevice) {
+          tarch::accelerator::GPUMemoryManager::copyData(&QIn[i * QInStride], cellData.QIn[i], QInStride * sizeof(inType), targetDevice, currentPatchDevice);
+        } else {
+          tarch::accelerator::GPUMemoryManager::copyData(&QIn[i * QInStride], cellData.QIn[i], QInStride * sizeof(inType), targetDevice, omp_get_initial_device());
+        }
+      }
     }
-  }
-  tarch::accelerator::GPUMemoryManager::copyData(cellCentre, cellData.cellCentre, numberOfCells * sizeof(tarch::la::Vector<Dimensions, double>), targetDevice, omp_get_initial_device());
-  tarch::accelerator::GPUMemoryManager::copyData(cellSize, cellData.cellSize, numberOfCells * sizeof(tarch::la::Vector<Dimensions, double>), targetDevice, omp_get_initial_device());
-  tarch::accelerator::GPUMemoryManager::copyData(t, cellData.t, numberOfCells * sizeof(double), targetDevice, omp_get_initial_device());
-  tarch::accelerator::GPUMemoryManager::copyData(dt, cellData.dt, numberOfCells * sizeof(double), targetDevice, omp_get_initial_device());
-  tarch::accelerator::GPUMemoryManager::copyData(id, cellData.id, numberOfCells * sizeof(int), targetDevice, omp_get_initial_device());
-  tarch::accelerator::GPUMemoryManager::copyData(maxEigenvalue, cellData.maxEigenvalue, numberOfCells * sizeof(double), targetDevice, omp_get_initial_device());
-//
-//  for (int i = 0; i < numberOfCells; i++){
-//    if (currentPatchDevice != tarch::accelerator::Device::HostDevice) {
-//      omp_target_memcpy(&QIn[i * QInStride], cellData.QIn[i], QInStride * sizeof(inType), 0, 0, targetDevice, currentPatchDevice);
-//    } else {
-//      omp_target_memcpy(&QIn[i * QInStride], cellData.QIn[i], QInStride * sizeof(inType), 0, 0, targetDevice, omp_get_initial_device());
-//    }
-//  }
-//  omp_target_memcpy(cellCentre, cellData.cellCentre, numberOfCells * sizeof(tarch::la::Vector<Dimensions, double>), 0, 0, targetDevice, omp_get_initial_device());
-//  omp_target_memcpy(cellSize, cellData.cellSize, numberOfCells * sizeof(tarch::la::Vector<Dimensions, double>), 0, 0, targetDevice, omp_get_initial_device());
-//  omp_target_memcpy(t, cellData.t, numberOfCells * sizeof(double), 0, 0, targetDevice, omp_get_initial_device());
-//  omp_target_memcpy(dt, cellData.dt, numberOfCells * sizeof(double), 0, 0, targetDevice, omp_get_initial_device());
-//  omp_target_memcpy(id, cellData.id, numberOfCells * sizeof(int), 0, 0, targetDevice, omp_get_initial_device());
-//  omp_target_memcpy(maxEigenvalue, cellData.maxEigenvalue, numberOfCells * sizeof(double), 0, 0, targetDevice, omp_get_initial_device());
-  
+
+    cellCentre    = tarch::accelerator::GPUMemoryManager::getInstance().allocate<tarch::la::Vector<Dimensions, double>>(cellData.numberOfCells, targetDevice);
+    cellSize      = tarch::accelerator::GPUMemoryManager::getInstance().allocate<tarch::la::Vector<Dimensions, double>>(cellData.numberOfCells, targetDevice);
+    t             = tarch::accelerator::GPUMemoryManager::getInstance().allocate<double>(cellData.numberOfCells, targetDevice);
+    dt            = tarch::accelerator::GPUMemoryManager::getInstance().allocate<double>(cellData.numberOfCells, targetDevice);
+    id            = tarch::accelerator::GPUMemoryManager::getInstance().allocate<int>(cellData.numberOfCells, targetDevice);
+    maxEigenvalue = tarch::accelerator::GPUMemoryManager::getInstance().allocate<double>(cellData.numberOfCells, targetDevice);
+    maxEigenvalueHost = cellData.maxEigenvalue;
+
+    tarch::accelerator::GPUMemoryManager::copyData(cellCentre, cellData.cellCentre, numberOfCells * sizeof(tarch::la::Vector<Dimensions, double>), targetDevice, omp_get_initial_device());
+    tarch::accelerator::GPUMemoryManager::copyData(cellSize, cellData.cellSize, numberOfCells * sizeof(tarch::la::Vector<Dimensions, double>), targetDevice, omp_get_initial_device());
+    tarch::accelerator::GPUMemoryManager::copyData(t, cellData.t, numberOfCells * sizeof(double), targetDevice, omp_get_initial_device());
+    tarch::accelerator::GPUMemoryManager::copyData(dt, cellData.dt, numberOfCells * sizeof(double), targetDevice, omp_get_initial_device());
+    tarch::accelerator::GPUMemoryManager::copyData(id, cellData.id, numberOfCells * sizeof(int), targetDevice, omp_get_initial_device());
+    tarch::accelerator::GPUMemoryManager::copyData(maxEigenvalue, cellData.maxEigenvalue, numberOfCells * sizeof(double), targetDevice, omp_get_initial_device());
 }
 
 template<typename inType, typename outType>

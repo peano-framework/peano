@@ -124,8 +124,8 @@ class CPPPrinter(Printer):
     def print_data_block_construction_from_external(self, data_block_construction_from_external: DataBlockConstructionFromExternal, indent_level: int = 0) -> str:
         type_print = data_block_construction_from_external.lhs.get_type().print(self)
         lhs_print = data_block_construction_from_external.lhs.print(self)
-        assert(isinstance(data_block_construction_from_external.rhs.value, External))
-        rhs_print = data_block_construction_from_external.rhs.value.name.id
+        assert(isinstance(data_block_construction_from_external.rhs.value, (External, Subscript)))
+        rhs_print = data_block_construction_from_external.rhs.value.print(self)
 
         return f"""{self.get_indent(indent_level)}{type_print} {lhs_print} = {rhs_print};"""
 

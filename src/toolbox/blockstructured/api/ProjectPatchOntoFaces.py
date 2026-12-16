@@ -30,7 +30,7 @@ class ProjectPatchOntoFaces(ActionSet):
   """
   
   
-  def __init__(self,patch,patch_overlap,guard,additional_includes, add_assertions = True):
+  def __init__(self,patch,patch_overlap,guard,solver_name,additional_includes, add_assertions = True):
     super(ProjectPatchOntoFaces,self).__init__(descend_invocation_order=1,parallel=False)
     self.d = {}
     if patch_overlap.dim[0] % 2 != 0:
@@ -53,13 +53,15 @@ class ProjectPatchOntoFaces(ActionSet):
     self.d[ "FACES_ACCESSOR" ]     = "fineGridFaces"  + patch_overlap.name
     self.d[ "CELL_ACCESSOR" ]      = "fineGridCell" + patch.name
     self.d[ "GUARD" ]              = guard
+    self.d["SOLVER_NAME"]          = solver_name
     if add_assertions:
       self.d[ "ASSERTION_PREFIX" ] = "false"
     else:
       self.d[ "ASSERTION_PREFIX" ] = "true"
       
-    
+    self.solver_name = solver_name
     self.additional_includes = additional_includes
+    self.persistent_gpu_data_enabled = False
 
 
   @property
@@ -94,7 +96,57 @@ class ProjectPatchOntoFaces(ActionSet):
     logTraceIn( "touchCellLastTime(...)---ProjectPatchOntoFaces" );
 """
 
+  __Template_TouchCellLastTime_Core_DSL_persistent_data = """
+    #if Dimensions==2
+    constexpr int faceSize = {DOFS_PER_AXIS} * {OVERLAP} * {UNKNOWNS} * 2;
+    #else
+    constexpr int faceSize = {DOFS_PER_AXIS} * {DOFS_PER_AXIS} * {OVERLAP} * {UNKNOWNS} * 2;
+    #endif
+    if (QDevicenumber == 0){{
+      // Data on device
+      double* faceDataCPU = new double[Dimensions * 2 * faceSize];
+      double* faceDataGPU = tarch::accelerator::GPUMemoryManager::getInstance().allocate<double>(Dimensions * 2 * faceSize, 0);
+      for (int i = 0; i < Dimensions * 2; i++){{
+        std::memcpy(&faceDataCPU[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
+      }}
 
+      tarch::accelerator::GPUMemoryManager::copyData(faceDataGPU, faceDataCPU, sizeof(double) * faceSize * Dimensions * 2, 0, -1);
+      cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_projectPatch(0, {CELL_ACCESSOR}.value, faceData);
+      tarch::accelerator::GPUMemoryManager::copyData(faceDataCPU, faceDataGPU, sizeof(double) * faceSize * Dimensions * 2, -1, 0);
+
+      for (int i = 0; i < Dimensions * 2; i++){{
+        std::memcpy({FACES_ACCESSOR}(i).value, &faceDataCPU[i * faceSize], sizeof(double) * faceSize);
+      }}
+    }} else{{
+      // Data on host
+      double* faceData = new double[Dimensions * 2 * faceSize];
+      for (int i = 0; i < Dimensions * 2; i++){{
+        std::memcpy(&faceData[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
+      }}
+      cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_projectPatch({CELL_ACCESSOR}.value, faceData);
+      for (int i = 0; i < Dimensions * 2; i++){{
+        std::memcpy({FACES_ACCESSOR}(i).value, &faceData[i * faceSize], sizeof(double) * faceSize);
+      }}
+      delete[] faceData;
+    }}
+"""
+
+  __Template_TouchCellLastTime_Core_DSL = """
+    #if Dimensions==2
+    constexpr int faceSize = {DOFS_PER_AXIS} * {OVERLAP} * {UNKNOWNS} * 2;
+    #else
+    constexpr int faceSize = {DOFS_PER_AXIS} * {DOFS_PER_AXIS} * {OVERLAP} * {UNKNOWNS} * 2;
+    #endif
+    double* faceData = new double[Dimensions * 2 * faceSize];
+    for (int i = 0; i < Dimensions * 2; i++){{
+      std::memcpy(&faceData[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
+    }}
+    cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_projectPatch({CELL_ACCESSOR}.value, faceData);
+    for (int i = 0; i < Dimensions * 2; i++){{
+      std::memcpy({FACES_ACCESSOR}(i).value, &faceData[i * faceSize], sizeof(double) * faceSize);
+    }}
+    delete[] faceData;
+"""
   __Template_TouchCellLastTime_Core = """
  // @todo Might want to use routine from Projection.h in toolbox.
     for(int d=0; d<Dimensions; d++) {{
@@ -153,7 +205,11 @@ class ProjectPatchOntoFaces(ActionSet):
     result = "\n"
     if operation_name==ActionSet.OPERATION_TOUCH_CELL_LAST_TIME:
       result  = self.__Template_TouchCellLastTime_Preamble.format(**self.d)
-      result += self.__Template_TouchCellLastTime_Core.format(**self.d)
+      if self.persistent_gpu_data_enabled:
+        result += self.__Template_TouchCellLastTime_Core_DSL_persistent_data.format(**self.d)
+      else:
+        result += self.__Template_TouchCellLastTime_Core_DSL.format(**self.d)
+        #result += self.__Template_TouchCellLastTime_Core.format(**self.d)
       result += self.__Template_TouchCellLastTime_Epilogue.format(**self.d)
       pass 
     return result
@@ -170,7 +226,8 @@ class ProjectPatchOntoFaces(ActionSet):
 
 
   def get_includes(self):
-    return """
+    return f"""
 #include "peano4/utils/Loop.h"
 #include "toolbox/blockstructured/Enumeration.h"
+#include "kernels/{self.solver_name}_projectPatch.h"
 """ + self.additional_includes

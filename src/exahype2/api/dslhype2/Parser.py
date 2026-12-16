@@ -16,6 +16,34 @@ class Parser:
             struct_type = self.struct_map[struct_name]
             field_name = AST.Name(sections[1])
             return AST.ExternalStructField(struct_name, struct_type, field_name)
+        elif "[" in string and "]" in string:
+            if "&" in string:
+                # Used for getting subsets of 1D array
+                sections = string.replace('[', ',').replace(']', ',').strip(',').split(',')
+                if len(sections) != 2:
+                    raise Exception("External format is not supported")
+                if sections[0][0] != '&':
+                    raise Exception("& is expected only at the start of an external expression")
+                array_name = AST.Name(sections[0][1:])
+                if array_name not in self.external_type_map:
+                    raise Exception(f"Struct does not exist in external_type_map: {struct_name.id}")
+                index = self._parse_expression(ast.parse(sections[1]).body[0].value)
+                assert(isinstance(index, AST.Integer))
+                index = index.convert_integers_to_indices()
+                return AST.Subscript(AST.External(array_name, self.external_type_map[array_name]), [index], get_address=True)
+            else:
+                # Used for getting 1D index of 2D array
+                sections = string.replace('[', ' ').replace(']', ' ').strip().split(' ')
+                if len(sections) != 2:
+                    raise Exception("External format is not supported")
+                array_name = AST.Name(sections[0])
+                if array_name not in self.external_type_map:
+                    raise Exception(f"Struct does not exist in external_type_map: {struct_name.id}")
+                index = self._parse_expression(ast.parse(sections[1]).body[0].value)
+                assert(isinstance(index, AST.Integer))
+                index = index.convert_integers_to_indices()
+                return AST.Subscript(AST.External(array_name, self.external_type_map[array_name]), [index])
+
         else:
             if AST.Name(string) in self.external_type_map:
                 return AST.External(AST.Name(string), self.external_type_map[AST.Name(string)])
@@ -60,7 +88,7 @@ class Parser:
 
         # Argument 2 is the source of the DataBlock's data
         source = self._parse_expression(constructor.args[1])
-        if not (isinstance(source, AST.Element) or isinstance(source, AST.External) or isinstance(source, AST.FunctionCallStatement)):
+        if not (isinstance(source, AST.Element) or isinstance(source, AST.External) or isinstance(source, AST.FunctionCallStatement) or (isinstance(source, AST.Subscript) and isinstance(source.base, AST.External))):
             raise Exception(f"DataBlock source is not a supported: {type(source)}")
         
         if isinstance(source, AST.FunctionCallStatement):
@@ -327,6 +355,9 @@ class Parser:
             return [AST.DataBlockConstructionFromFunctionCall(lhs, rhs)]
         if isinstance(rhs, AST.DataBlockBinaryOperation):
             return [AST.DataBlockConstructionFromOperation(lhs, rhs)]
+        if isinstance(rhs.value, AST.Subscript):
+            assert(isinstance(rhs.value.base, AST.External))
+            return [AST.DataBlockConstructionFromExternal(lhs, rhs)]
         raise Exception(f"Source type for DataBlock is not supported: {rhs.value}")
 
     def _parse_construction(self, assignment: ast.Assign) -> list[AST.Statement]:

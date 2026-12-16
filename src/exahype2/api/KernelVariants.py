@@ -51,8 +51,15 @@ MLIRPass = IncludeMLIRFunctions \
          | MoveMemRefAllocationsToStart \
          | LowerAffineToScf
 
+class KernelFusion(Enum):
+    Off = 0
+    On = 1
+
 # A configuration specified, in order, the type of target device, whether the kernel should
 # use the stateless variant if possible, the output language, the memory layout, and a list
 # of passes that should be enabled. This final option is ignored if the output language is not
 # MLIR.
-KernelConfiguration = tuple[Target, bool, OutputLanguage, MemoryLayout, list[MLIRPass]]
+KernelConfiguration = dict[KernelFusion, tuple[Target, bool, OutputLanguage, MemoryLayout, list[MLIRPass]]]
+# This function is convenient when a configuration case is close to the defaults
+def construct_kernel_configuration_case(target: Target = Target.Serial, stateless: bool = False, output_language: OutputLanguage = OutputLanguage.CPP, memory_layout: MemoryLayout = MemoryLayout.AoS_CellDataNested_TemporariesFlattened, mlir_passes: list[MLIRPass] = []):
+    return (target, stateless, output_language, memory_layout, mlir_passes)

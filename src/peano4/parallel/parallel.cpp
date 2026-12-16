@@ -4,6 +4,7 @@
 #include "tarch/logging/Log.h"
 #include "tarch/mpi/Rank.h"
 
+#include <vector>
 
 namespace {
   std::vector< std::string > classNamesForTaskType;

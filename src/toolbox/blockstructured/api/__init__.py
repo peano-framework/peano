@@ -17,3 +17,15 @@ from . import ClearFaceProjections
 from .InterpolateAndRestrictCells     import InterpolateAndRestrictCells
 
 from .ApplyPointWiselyToPatch      import ApplyPointWiselyToPatch
+
+
+def __getattr__(name):
+    if name == "ReconstructPatchWithHaloGenerator":
+        from .ReconstructPatchWithHaloKernels import ReconstructPatchWithHaloGenerator
+
+        return ReconstructPatchWithHaloGenerator
+    if name == "ProjectPatchOntoFacesGenerator":
+        from .ProjectPatchOntoFacesKernels import ProjectPatchOntoFacesGenerator
+
+        return ProjectPatchOntoFacesGenerator
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

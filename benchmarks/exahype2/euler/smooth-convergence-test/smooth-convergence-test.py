@@ -13,6 +13,7 @@ different output directory, and compare the outcomes with compute-errors.py
 """
 import argparse
 import os
+import inspect
 
 import peano4.api
 import peano4.api.taskgraph.compiler.Compilers
@@ -118,6 +119,11 @@ parser.add_argument(
     "--dimensions", type=int, default=2, choices=[2, 3], help="Dimension (default: 2)"
 )
 parser.add_argument(
+    "--gpu",
+    action="store_true",
+    help="Enable GPU usage for fused kernels",
+)
+parser.add_argument(
     "-m",
     "--build-mode",
     default="release",
@@ -152,9 +158,7 @@ if args.verbosity is None:
     args.verbosity = "text" if args.build_mode == "release" else "visualisation"
 plot_interval = args.plot_interval if args.plot_interval is not None else args.end_time
 
-task_graph_compiler = peano4.api.taskgraph.compiler.Compilers.COMPILERS[args.compiler]
-
-
+task_graph_compiler = peano4.api.taskgraph.compiler.Compilers.COMPILERS[args.compiler]  
 project = exahype2.api.Project(
     namespace=["benchmarks", "exahype2", "euler", "smooth_convergence_test"],
     project_name="smooth-convergence-test",
@@ -193,7 +197,8 @@ solver.add_pde_term(
       }
       F[1+normal] += p;
       F[Dimensions+1] = velocity * (Q[Dimensions+1] + p);
-"""
+""",
+        stateless=True
     )
 )
 solver.add_pde_term(
@@ -203,7 +208,8 @@ solver.add_pde_term(
       const double c = std::sqrt(gamma * p * irho);
       const double u = Q[1+normal] * irho;
       lambdaMax[0] = std::max(std::abs(u + c), std::abs(u - c));
-"""
+""",
+        stateless=True
     )
 )
 
@@ -236,6 +242,29 @@ if not args.periodic:
     )
 
 cfl_constant = CFL_CONSTANTS[args.scheme]
+# To be changed once cell fusion is implemented
+fusion_enabled = False
+if args.gpu:
+    if fusion_enabled:
+        configurations = {
+            exahype2.api.KernelFusion.On: [exahype2.api.construct_kernel_configuration_case(target=exahype2.api.Target.Accelerator, stateless=True, memory_layout=exahype2.api.MemoryLayout.AoS_AllFlattened)],
+            exahype2.api.KernelFusion.Off: [exahype2.api.construct_kernel_configuration_case(target=exahype2.api.Target.Accelerator, stateless=True, memory_layout=exahype2.api.MemoryLayout.AoS_AllFlattened)],
+        }
+    else:
+        configurations = {
+            exahype2.api.KernelFusion.Off: [exahype2.api.construct_kernel_configuration_case(target=exahype2.api.Target.Accelerator, stateless=True, memory_layout=exahype2.api.MemoryLayout.AoS_AllFlattened)],
+        }
+else:
+    if fusion_enabled:
+        configurations = {
+            exahype2.api.KernelFusion.On: [exahype2.api.construct_kernel_configuration_case(stateless=True)],
+            exahype2.api.KernelFusion.Off: [exahype2.api.construct_kernel_configuration_case(stateless=True)]
+        }
+    else:
+        configurations = {
+            exahype2.api.KernelFusion.Off: [exahype2.api.construct_kernel_configuration_case(stateless=True)]
+        }
+
 if is_finite_volume:
     scheme_class = {
         "fv": exahype2.api.fv.RusanovWithExplicitEuler,
@@ -244,6 +273,7 @@ if is_finite_volume:
     solver.numerical_scheme = scheme_class(
         solver, args.patch_size, cfl_constant=cfl_constant
     )
+    solver.numerical_scheme._generator = exahype2.api.fv.RusanovWithExplicitEulerGenerator(solver, configurations)
     solver.grid_construction = exahype2.api.fv.SetupSimulationOverRegularGrid(
         solver, volume_size=args.volume_size
     )
@@ -293,6 +323,8 @@ if args.load_balancing != "none":
         "new ::exahype2::LoadBalancingConfiguration()",
     )
 project.compiler = task_graph_compiler
+project.persistent_gpu_tasks.append(f"{solver.name}_Update cell")
+
 if args.threads is not None:
     project.set_number_of_threads(args.threads)
 

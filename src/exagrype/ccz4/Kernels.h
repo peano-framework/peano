@@ -128,7 +128,10 @@ namespace exagrype {
        * and CCZ4xi are fixed to one. The rationale is written down in
        * src/exagrype/ccz4/adrs/0001-ccz4-has-58-entries-and-integer-switches.md.
        */
-      #if defined(SharedOMP)
+      #if defined(GPUOffloadingOMP)
+      #pragma omp declare target
+      #pragma omp declare simd
+      #elif defined (SharedOMP)
       #pragma omp declare simd
       #endif
       void ncpFirstOrder(double* BgradQ, double* BgradQaux, const double* const Q, const double* const Qaux, const double* const gradQ, const double* const gradQaux, const int normal,
@@ -140,11 +143,17 @@ namespace exagrype {
         const int CCZ4s,
         const double CCZ4mu
       );
+      #if defined (GPUOffloadingOMP)
+      #pragma omp end declare target
+      #endif
 
       /**
        * Second-order variant of ncpFirstOrder(): updates the 25 primary entries only.
        */
-      #if defined(SharedOMP)
+      #if defined(GPUOffloadingOMP)
+      #pragma omp declare target
+      #pragma omp declare simd
+      #elif defined (SharedOMP)
       #pragma omp declare simd
       #endif
       void ncpSecondOrder(double* BgradQ, const double* const Q, const double* const Qaux, const double* const gradQ, const double* const gradQaux, const int normal,
@@ -156,6 +165,9 @@ namespace exagrype {
         const int CCZ4s,
         const double CCZ4mu
       );
+      #if defined (GPUOffloadingOMP)
+      #pragma omp end declare target
+      #endif
 
       /**
        * Source of the first-order CCZ4 formulation
@@ -184,10 +196,13 @@ namespace exagrype {
        *   as it does inside black holes
        *   (src/exagrype/ccz4/adrs/0012-a-switch-selects-alpha-kappa1-instead-of-kappa1.md).
        */
-      #if defined(SharedOMP)
+      #if defined(GPUOffloadingOMP)
+      #pragma omp declare target
+      #pragma omp declare simd
+      #elif defined (SharedOMP)
       #pragma omp declare simd
       #endif
-      void sourceFirstOrder(double* S, double* Saux, const double* const Q, const double* const Qaux,
+      GPUCallableMethod void sourceFirstOrder(double* S, double* Saux, const double* const Q, const double* const Qaux,
         const LapseType CCZ4LapseType,
         const double CCZ4c,
         const double CCZ4e,
@@ -201,11 +216,17 @@ namespace exagrype {
         const double CCZ4k2,
         const double CCZ4k3
       );
+      #if defined (GPUOffloadingOMP)
+      #pragma omp end declare target
+      #endif
 
       /**
        * Second-order variant of sourceFirstOrder(): updates the 25 primary entries only.
        */
-      #if defined(SharedOMP)
+      #if defined(GPUOffloadingOMP)
+      #pragma omp declare target
+      #pragma omp declare simd
+      #elif defined (SharedOMP)
       #pragma omp declare simd
       #endif
       void sourceSecondOrder(double* S, const double* const Q, const double* const Qaux,
@@ -222,6 +243,9 @@ namespace exagrype {
         const double CCZ4k2,
         const double CCZ4k3
       );
+      #if defined(GPUOffloadingOMP)
+      #pragma omp end declare target
+      #endif
 
       /**
        * Estimate of the largest characteristic speed along normal
@@ -234,7 +258,10 @@ namespace exagrype {
        * the largest absolute value, but at least one. It reads the 25 primary
        * entries only, i.e. both formulations call it.
        */
-      #if defined(SharedOMP)
+      #if defined(GPUOffloadingOMP)
+      #pragma omp declare target
+      #pragma omp declare simd
+      #elif defined (SharedOMP)
       #pragma omp declare simd
       #endif
       void maxEigenvalue(
@@ -245,6 +272,9 @@ namespace exagrype {
         const double        CCZ4GLMd,
         double*             maxEigenvalue
       );
+      #if defined(GPUOffloadingOMP)
+      #pragma omp end declare target
+      #endif
 
       /**
        * This is a postprocessing routine to monitor if the physical constraints

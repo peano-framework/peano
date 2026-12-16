@@ -121,7 +121,10 @@ class Project(object):
         # graph without exploiting any of its parallelism; assign a
         # different translate() routine (e.g. from a hypothetical
         # peano4.api.taskgraph.compiler.Parallel) to use a smarter one.
+        # To enable persistent GPU data an additional list of task names which
+        # should be persistent needs to be provided to the function
         self.compiler = peano4.api.taskgraph.compiler.Sequential.translate
+        self.persistent_gpu_tasks: list[str] = []
 
 
     def set_load_balancing(self, load_balancer_name, load_balancer_arguments=""):
@@ -511,10 +514,16 @@ thus appreciate any citation of the original release paper
         for graph in (setup_simulation, time_step, plot, mesh_adaptation):
             toolbox.blockstructured.api.ClearFaceProjections.add_clearing_action_sets(graph)
 
-        setup_simulation_steps = self.compiler(setup_simulation, "SetupSimulation", peano_project)
-        time_step_steps        = self.compiler(time_step, "TimeStep", peano_project)
-        plot_steps             = self.compiler(plot, "Plot", peano_project)
-        mesh_adaptation_steps  = self.compiler(mesh_adaptation, "MeshAdaptation", peano_project)
+        if "WithPersistentGPUData" in self.compiler.__module__:
+            setup_simulation_steps = self.compiler(setup_simulation, "SetupSimulation", peano_project, self.persistent_gpu_tasks)
+            time_step_steps        = self.compiler(time_step, "TimeStep", peano_project, self.persistent_gpu_tasks)
+            plot_steps             = self.compiler(plot, "Plot", peano_project, self.persistent_gpu_tasks)
+            mesh_adaptation_steps  = self.compiler(mesh_adaptation, "MeshAdaptation", peano_project, self.persistent_gpu_tasks)
+        else:
+            setup_simulation_steps = self.compiler(setup_simulation, "SetupSimulation", peano_project)
+            time_step_steps        = self.compiler(time_step, "TimeStep", peano_project)
+            plot_steps             = self.compiler(plot, "Plot", peano_project)
+            mesh_adaptation_steps  = self.compiler(mesh_adaptation, "MeshAdaptation", peano_project)
 
         #
         # Setup runs once, as a prequel to both time stepping and plotting;

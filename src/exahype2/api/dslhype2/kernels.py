@@ -62,10 +62,12 @@ def translate_dslhype_function(
       own (and a thin header that includes them). Then each file can simply
       be overwritten, and regenerating in place becomes safe.
     """
-    if target == Target.Accelerator and stateless == False:
-        raise Exception("Accelerated kernels must be stateless")
-    if target == Target.Accelerator and memory_layout != MemoryLayout.AoS_AllFlattened:
-        raise Exception("Accelerated kernels must use flattened memory layout for all data")
+    # This is temporarily removed, as these checks are not valid for kernels
+    # without CellData structures or external function calls
+    #if target == Target.Accelerator and stateless == False:
+    #    raise Exception("Accelerated kernels must be stateless")
+    #if target == Target.Accelerator and memory_layout != MemoryLayout.AoS_AllFlattened:
+    #    raise Exception("Accelerated kernels must use flattened memory layout for all data")
 
     reduced_functor_parameters: list[dslhype.Argument] = []
     for functor_name, functor_type in function_map.items():

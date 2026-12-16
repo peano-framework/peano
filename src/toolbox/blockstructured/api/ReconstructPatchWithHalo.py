@@ -34,6 +34,7 @@ class ReconstructPatchWithHalo(ActionSet):
                patch,
                patch_overlap,
                reconstructed_patch,
+               solver_name: str,
                guard="true",
                add_assertions_to_halo_exchange = True,
                additional_includes = ""
@@ -87,9 +88,11 @@ class ReconstructPatchWithHalo(ActionSet):
     self.overlap_name   = patch_overlap.name
     self.patch_name     = patch.name
     self.reconstructed_patch_name = reconstructed_patch.name
+    self.solver_name    = solver_name
 
     self.add_assertions_to_halo_exchange = add_assertions_to_halo_exchange
     self.additional_includes = additional_includes
+    self.persistent_gpu_data_enabled = False
 
 
   def _add_action_set_entries_to_dictionary(self,d):
@@ -119,6 +122,7 @@ class ReconstructPatchWithHalo(ActionSet):
     d[ "NUMBER_OF_DOUBLE_VALUES_IN_RECONSTRUCTED_PATCH_3D" ] = str(self.no_of_unknowns * (self.total_overlap + self.dofs_per_axis) * (self.total_overlap + self.dofs_per_axis) * (self.total_overlap + self.dofs_per_axis))
     d[ "FACES_ACCESSOR" ]     = "fineGridFaces"  + self.overlap_name
     d[ "CELL_ACCESSOR" ]      = "fineGridCell" + self.patch_name
+    d[ "SOLVER_NAME"]         = self.solver_name
     d[ "RECONSTRUCTED_PATCH_ACCESSOR" ] = "fineGridCell" + self.reconstructed_patch_name
 
     d[ "ASSERTION_WITH_1_ARGUMENTS" ] = "assertion1"
@@ -169,7 +173,48 @@ class ReconstructPatchWithHalo(ActionSet):
 """
 
 
-  _Template_TouchCellFirstTime_Fill_Patch = """
+  _Template_TouchCellFirstTime_Fill_Reconstruct_Patch_DSL_persistent_data = """
+    #if Dimensions==2
+    constexpr int faceSize = {DOFS_PER_AXIS} * {OVERLAP} * {UNKNOWNS} * 2;
+    #else
+    constexpr int faceSize = {DOFS_PER_AXIS} * {DOFS_PER_AXIS} * {OVERLAP} * {UNKNOWNS} * 2;
+    #endif
+    if (QWithHaloDevice == 0){{
+      assert(QDevice == 0);
+      double* faceDataCPU = new double[Dimensions * 2 * faceSize];
+      double* faceDataGPU = tarch::accelerator::GPUMemoryManager::getInstance().allocate<double>(Dimensions * 2 * faceSize, 0);
+      for (int i = 0; i < Dimensions * 2; i++){{
+        std::memcpy(&faceDataCPU[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
+      }}
+        tarch::accelerator::GPUMemoryManager::copyData(&faceDataGPU, faceDataCPU, sizeof(double) * faceSize * Dimensions * 2, 0, -1);
+      }}
+      cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_reconstructPatch(0, {RECONSTRUCTED_PATCH_ACCESSOR}.value, {CELL_ACCESSOR}.value, faceData);
+    }} else {{
+      double* faceData = new double[2 * Dimensions * faceSize];
+      for (int i = 0; i < Dimensions * 2; i++){{
+        std::memcpy(&faceData[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
+        //faceData[i] = {FACES_ACCESSOR}(i).value;
+      }}
+      cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_reconstructPatch({RECONSTRUCTED_PATCH_ACCESSOR}.value, {CELL_ACCESSOR}.value, faceData);
+    }}
+"""
+
+  _Template_TouchCellFirstTime_Fill_Reconstruct_Patch_DSL = """
+    //::exahype2::CellData patchData({CELL_ACCESSOR}.value, marker.x(), marker.h(), 0.0, 0.0, {RECONSTRUCTED_PATCH_ACCESSOR}.value);
+    //double** faceData = new double*[Dimensions * 2];
+    #if Dimensions==2
+    constexpr int faceSize = {DOFS_PER_AXIS} * {OVERLAP} * {UNKNOWNS} * 2;
+    #else
+    constexpr int faceSize = {DOFS_PER_AXIS} * {DOFS_PER_AXIS} * {OVERLAP} * {UNKNOWNS} * 2;
+    #endif
+    double* faceData = new double[2 * Dimensions * faceSize];
+    for (int i = 0; i < Dimensions * 2; i++){{
+      std::memcpy(&faceData[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
+      //faceData[i] = {FACES_ACCESSOR}(i).value;
+    }}
+    cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_reconstructPatch({RECONSTRUCTED_PATCH_ACCESSOR}.value, {CELL_ACCESSOR}.value, faceData);
+"""
+  _Template_TouchCellFirstTime_Fill_Patch_CPU = """
     //
     // Loop over original patch (k) and copy stuff over.
     //
@@ -185,7 +230,7 @@ class ReconstructPatchWithHalo(ActionSet):
 """
 
 
-  _Template_TouchCellFirstTime_Fill_Halos = """
+  _Template_TouchCellFirstTime_Fill_Halos_CPU = """
     //
     // Bring in the auxiliary patches, i.e. befill halo
     //
@@ -245,9 +290,13 @@ class ReconstructPatchWithHalo(ActionSet):
     if operation_name==ActionSet.OPERATION_TOUCH_CELL_FIRST_TIME:
       d = {}
       self._add_action_set_entries_to_dictionary(d)
-      result  = self._Template_TouchCellFirstTime_Preamble.format(**d)
-      result += self._Template_TouchCellFirstTime_Fill_Patch.format(**d)
-      result += self._Template_TouchCellFirstTime_Fill_Halos.format(**d)
+      if self.persistent_gpu_data_enabled:
+        result = self._Template_TouchCellFirstTime_Fill_Reconstruct_Patch_DSL_persistent_data.format(**d)
+      else:
+        result = self._Template_TouchCellFirstTime_Fill_Reconstruct_Patch_DSL.format(**d)
+        #result  = self._Template_TouchCellFirstTime_Preamble.format(**d)
+        #result += self._Template_TouchCellFirstTime_Fill_Patch_CPU.format(**d)
+        #result += self._Template_TouchCellFirstTime_Fill_Halos_CPU.format(**d)
       result += self._Template_TouchCellFirstTime_Epilogue.format(**d)
       pass
     return result

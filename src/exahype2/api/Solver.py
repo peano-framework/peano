@@ -10,7 +10,7 @@ import peano4.api
 import peano4.api.toolbox
 
 from .PDETerm import PDETerm
-from .KernelVariants import KernelConfiguration
+from .KernelVariants import KernelConfiguration, KernelFusion
 
 VariableSpecification = Union[int, Dict[str, int]]
 
@@ -253,16 +253,14 @@ class Solver(abc.ABC):
             """
 
             def __init__(
-                self, solver: Solver, configurations: list[KernelConfiguration]
+                self, solver: Solver, configurations: KernelConfiguration
             ):
                 self._solver = solver
                 self._configurations = configurations
-
-            def reset_configurations(self):
-                self._configurations.clear()
-
-            def add_configuration(self, new_configuration: KernelConfiguration):
-                self._configurations.append(new_configuration)
+                if KernelFusion.On not in self._configurations:
+                    self._configurations[KernelFusion.On] = []
+                if KernelFusion.Off not in self._configurations:
+                    self._configurations[KernelFusion.Off] = []
 
             def construct_output(
                 self, exahype2_project, peano_project, time_step, add_global_tasks=True
