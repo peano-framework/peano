@@ -1,6 +1,6 @@
 import exahype2.api.dslhype2 as dslhype
 from exahype2.api import Solver, Target, OutputLanguage, MemoryLayout, PDETerm, MLIRPass, \
-    IncludeMLIRFunctions, InlineFunctions, MoveMemRefAllocationsToStart, LowerAffineToScf
+    IncludeMLIRFunctions, InlineFunctions, MoveMemRefAllocationsToStart, LowerAffineToScf, ReuseMemRefAllocations
 import os
 from enum import Enum
 from collections import OrderedDict
@@ -296,17 +296,20 @@ extern "C" {
 
 def construct_mlir_pipeline(target: Target, passes: list[MLIRPass]) -> str:
 
+    # If True then the pass uses xdsl-opt
     xdsl_pass_map: dict[type[MLIRPass], bool] = {
         IncludeMLIRFunctions: True,
         InlineFunctions: False,
         MoveMemRefAllocationsToStart: True,
-        LowerAffineToScf: False
+        LowerAffineToScf: False,
+        ReuseMemRefAllocations: True
     }
     enabled_pass_map: dict[type[MLIRPass], MLIRPass] = {}
     for mlir_pass in passes:
         enabled_pass_map[type(mlir_pass)] = mlir_pass
-
     optional_passes_in_order: list[MLIRPass] = []
+    if ReuseMemRefAllocations in enabled_pass_map:
+        optional_passes_in_order.append(enabled_pass_map[ReuseMemRefAllocations])
     if MoveMemRefAllocationsToStart in enabled_pass_map:
         optional_passes_in_order.append(enabled_pass_map[MoveMemRefAllocationsToStart])
     if IncludeMLIRFunctions in enabled_pass_map:
@@ -346,4 +349,4 @@ def construct_mlir_pipeline(target: Target, passes: list[MLIRPass]) -> str:
                 pipeline_command = f"{pipeline_command} | xdsl-opt -p '{",".join([str(optional_pass) for optional_pass in pass_group[1]])}'"
             else:
                 pipeline_command = f"{pipeline_command} | mlir-opt --pass-pipeline=\"builtin.module({",".join([str(optional_pass) for optional_pass in pass_group[1]])})\""
-        return f"{pipeline_command} | mlir-opt --pass-pipeline=\"builtin.module(lower-affine,canonicalize,cse,loop-invariant-code-motion,canonicalize,cse,loop-invariant-code-motion,cse,canonicalize,expand-strided-metadata,fold-memref-alias-ops,lower-affine,finalize-memref-to-llvm,loop-invariant-code-motion,canonicalize,cse,finalize-memref-to-llvm,convert-scf-to-cf,convert-openmp-to-llvm,convert-math-to-llvm,convert-func-to-llvm,reconcile-unrealized-casts,canonicalize,cse)\" "
+        return f"{pipeline_command} | mlir-opt --pass-pipeline=\"builtin.module(lower-affine,mem2reg,canonicalize,cse,loop-invariant-code-motion,canonicalize,cse,loop-invariant-code-motion,cse,canonicalize,expand-strided-metadata,fold-memref-alias-ops,lower-affine,finalize-memref-to-llvm,loop-invariant-code-motion,canonicalize,cse,finalize-memref-to-llvm,convert-scf-to-cf,convert-openmp-to-llvm,convert-math-to-llvm,convert-func-to-llvm,reconcile-unrealized-casts,canonicalize,cse)\" "

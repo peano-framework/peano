@@ -22,7 +22,13 @@ void maxEigenvalueStateless(
   maxEigenvalue[0] = std::fmax(std::fmax(1.0, std::fabs(-tempA-tempB)), std::fabs(tempA-tempB));
 }
 
-extern int CCZ4LapseType = 0;
+enum class LapseType {
+    Harmonic,
+    OnePlusLog,
+    Frozen
+};
+
+extern LapseType CCZ4LapseType = LapseType::Harmonic;
 extern double CCZ4c = 0.0;
 extern double CCZ4f = 0.0;
 extern int CCZ4b = 0;
@@ -57,11 +63,11 @@ void volumetricSourceStateless(
     // all other values disable the slicing driver (advection is retained).
     double ga  = 0.0;
     double gaa = 0.0;
-    if (CCZ4LapseType == 0)
+    if (CCZ4LapseType == LapseType::Harmonic)
     {
       ga = 1.0;
     }
-    else if (CCZ4LapseType == 1)
+    else if (CCZ4LapseType == LapseType::OnePlusLog)
     {
       ga  =  2./alpha;
       gaa = -ga/alpha;
@@ -555,11 +561,11 @@ void nonconservativeProductStateless(const double* const Q, const double* const 
     const double alpha2 = alpha * alpha;
     // Same slicing-driver mapping as source() and CCZ4PlusScalarKernels.
     double ga  = 0.0;
-    if (CCZ4LapseType == 0)
+    if (CCZ4LapseType == LapseType::Harmonic)
     {
       ga = 1.0;
     }
-    else if (CCZ4LapseType == 1)
+    else if (CCZ4LapseType == LapseType::OnePlusLog)
     {
       ga  =  2./alpha;
     }

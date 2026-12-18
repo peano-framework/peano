@@ -966,7 +966,7 @@ class RusanovWithExplicitEulerGenerator(Solver.NumericalScheme.NumericalSchemeGe
                 for optional_pass in passes:
                     if isinstance(optional_pass, IncludeMLIRFunctions):
                         peano4_project.output.makefile.add_mlir_file(os.path.join(kernels_directory, f"{self._solver.name}_rusanov{dimensions}d_{memory_layout.name.lower()}_{target.name.lower()}.mlir"), dslhype.construct_mlir_pipeline(target, passes), optional_pass.input_file)
-                        peano4_project.output.makefile.add_polygeist_file(optional_pass.input_file, f"""mlir-opt -mlir-print-op-generic $< | xdsl-opt -p 'clean-polygeist-functions{{abstract-solver-file="Abstract{self._solver.name}.h"}}'""")
+                        peano4_project.output.makefile.add_polygeist_file(optional_pass.input_file, f"""mlir-opt -mlir-print-op-generic $< | xdsl-opt -p 'clean-polygeist-functions{{external-files="Abstract{self._solver.name}.h","../../../../src/exagrype/ccz4/Kernels.h"}}'""")
                         include_pass_used = True
                         break
                 if not include_pass_used:

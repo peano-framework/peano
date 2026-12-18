@@ -43,7 +43,7 @@ from .InitialConditionsKernel import InitialConditionsGenerator
 from .actionsets import ComputeLinearCombination
 from .actionsets import ComputeMaxEigenvalue
 from .actionsets import ComputeTimeStepSize
-from .actionsets import EvaluateRungeKuttaRightHandSide
+from .actionsets import EvaluateRungeKuttaRightHandSide, EvaluateRungeKuttaRightHandSideWithDataMovement
 from .actionsets import ProjectPatchOntoFaces
 from .actionsets import ReduceMaxEigenvalue
 from .actionsets import RollOverUpdatedFaceWithSommerfeldBoundaryConditions
@@ -513,8 +513,40 @@ class CentralDifferencesWithRungeKutta(Solver.NumericalScheme):
         @return List[peano4.api.solversteps.ActionSet]
 
         """
+        if self._generator._configurations[0][2] == OutputLanguage.CPP:
+            if self._generator._configurations[0][0] == Target.Accelerator:
+                action_set = EvaluateRungeKuttaRightHandSideWithDataMovement(
+                    self._solver,
+                    stage,
+                    guard=cell_guard,
+                    temporary_cell_data_structure="::exahype2::CopyCellDataGPU"
+                )
+            elif self._generator._configurations[0][3] == MemoryLayout.AoS_AllFlattened or self._generator._configurations[0][3] == MemoryLayout.AoS_CellDataFlattened_TemporariesNested:
+                action_set = EvaluateRungeKuttaRightHandSideWithDataMovement(
+                    self._solver,
+                    stage,
+                    guard=cell_guard,
+                    temporary_cell_data_structure="::exahype2::CellDataFlattened"
+                )
+            else:
+                action_set = EvaluateRungeKuttaRightHandSide(self._solver, stage, guard=cell_guard)
+        else:
+            if self._generator._configurations[0][3] == MemoryLayout.AoS_AllNested or self._generator._configurations[0][3] == MemoryLayout.AoS_CellDataNested_TemporariesFlattened:
+                action_set= EvaluateRungeKuttaRightHandSideWithDataMovement(
+                        self._solver,
+                        stage,
+                        guard=cell_guard,
+                        temporary_cell_data_structure="::exahype2::MLIRCellDataNested"
+                    )
+            else:
+                action_set = EvaluateRungeKuttaRightHandSideWithDataMovement(
+                    self._solver,
+                    stage,
+                    guard=cell_guard,
+                    temporary_cell_data_structure="::exahype2::MLIRCellDataFlattened"
+                )
         action_sets = [
-            EvaluateRungeKuttaRightHandSide(self._solver, stage, guard=cell_guard)
+            action_set
         ]
         if (
             self.right_hand_side_kernel
@@ -1291,7 +1323,7 @@ class CentralDifferencesWithRungeKuttaGenerator(Solver.NumericalScheme.Numerical
         if self._solver.numerical_scheme.has_adaptive_time_step_size:
             self._solver.numerical_scheme.max_eigenvalue_kernel_call = self.__construct_kernel_call(Target.Serial,
                 self._configurations[0][1],
-                self._configurations[0][2],
+                OutputLanguage.CPP,
                 MemoryLayout.AoS_AllNested,
                 function_name=self._solver.numerical_scheme.max_eigenvalue_kernel_function_name
             )
@@ -1450,7 +1482,11 @@ class CentralDifferencesWithRungeKuttaGenerator(Solver.NumericalScheme.Numerical
                 output_directory=temporary_output_directory,)
               
         for (function, file_suffix, function_name) in kernels:
-            for (target, stateless, language, memory_layout, _) in self._configurations:
+            if function_name != self._solver.numerical_scheme.right_hand_side_kernel_name:
+                configurations = [(Target.Serial, self._configurations[0][1], OutputLanguage.CPP, MemoryLayout.AoS_AllNested, [])]
+            else:
+                configurations = self._configurations
+            for (target, stateless, language, memory_layout, _) in configurations:
                 cell_data_type = dslhype.construct_cell_data_type(dimensions, target, language, memory_layout)
                 dslhype.translate_dslhype_function(
                     solver=self._solver,
@@ -1546,12 +1582,19 @@ class CentralDifferencesWithRungeKuttaGenerator(Solver.NumericalScheme.Numerical
         available_terms = ["volumetricSource", "flux", "nonconservativeProduct", "maxEigenvalue"]
 
         if stateless:
+            if language == OutputLanguage.CPP:
             # Stateless kernels require stateless functions, which are defined in the abstract solver
-            return f"""::{"::".join(self._solver.numerical_scheme.kernel_namespace + dslhype.generate_namespace(language, target, memory_layout))}::{function_name}Stateless<
+                return f"""::{"::".join(self._solver.numerical_scheme.kernel_namespace + dslhype.generate_namespace(language, target, memory_layout))}::{function_name}Stateless<
         Abstract{self._solver.name}
     >(
         {"0," if target==Target.Accelerator else ""}
         {"gpuPatchData" if target==Target.Accelerator else "patchData"}
+    );"""
+            else:
+                return f"""::{"::".join(self._solver.numerical_scheme.kernel_namespace + dslhype.generate_namespace(language, target, memory_layout))}::{function_name}Stateless
+    (
+        {"0," if target==Target.Accelerator else ""}
+        {"temporaryPatchData"}
     );"""
         else:
             # Variants per term the kernel takes: {name: {stateless: PDETerm}}

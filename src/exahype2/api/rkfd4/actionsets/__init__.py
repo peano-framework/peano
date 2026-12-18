@@ -7,6 +7,7 @@ from .ComputeLinearCombination import ComputeLinearCombination
 from .ComputeMaxEigenvalue import ComputeMaxEigenvalue
 from .ComputeTimeStepSize import ComputeTimeStepSize
 from .EvaluateRungeKuttaRightHandSide import EvaluateRungeKuttaRightHandSide
+from .EvaluateRungeKuttaRightHandSideWithDataMovement import EvaluateRungeKuttaRightHandSideWithDataMovement
 from .InitialCondition import InitialCondition
 from .InitialiseNewCells import InitialiseNewCells
 from .ProjectPatchOntoFaces import ProjectPatchOntoFaces
