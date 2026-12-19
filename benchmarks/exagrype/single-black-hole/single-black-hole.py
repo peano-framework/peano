@@ -73,7 +73,9 @@ import toolbox.loadbalancing.api.input.RegularGridGenerator as RegularGridGenera
 import toolbox.loadbalancing.api.input.GridPatchFileReader as GridPatchFileReader
 import toolbox.loadbalancing.api.strategies.SplitTrees as SplitTrees
 import toolbox.loadbalancing.api.strategies.Decomposition as Decomposition
+import toolbox.loadbalancing.api.strategies.MultiscaleTreeTopology as MultiscaleTreeTopology
 import toolbox.loadbalancing.api.output.Hardcoded as Hardcoded
+from toolbox.loadbalancing.api.strategies.SplitPlan import extract_split_plan
 
 
 EnforceModes = {
@@ -103,16 +105,16 @@ Variants = {
 }
 
 ## Load balancings which decide at runtime. Without load balancing (none) or
-## with the hardcoded one, there is no entry here.
+## with the offline one, there is no entry here.
 RuntimeLoadBalancings = {
     "spread-out": "toolbox::loadbalancing::strategies::SpreadOut",
     "spread-out-once-grid-stagnates": "toolbox::loadbalancing::strategies::SpreadOutOnceGridStagnates",
 }
 
-SplitModes = {
-    "bottom-up": Hardcoded.BottomUp,
-    "top-down": Hardcoded.TopDown,
-    "inferred": None,
+MultiscaleTreeTopologyModes = {
+    "off": MultiscaleTreeTopology.Mode.Off,
+    "on": MultiscaleTreeTopology.Mode.On,
+    "on-with-post-smoothing": MultiscaleTreeTopology.Mode.OnWithPostSmoothing,
 }
 
 Verbosities = {mode.name.lower(): mode for mode in peano4.api.LoggerVerbosity}
@@ -240,7 +242,7 @@ def parse_arguments():
         help="Restrict the visualisation snapshots to the patches along the x-axis, i.e. through the puncture.",
     )
     time.add_argument(
-        "--checkpoint-precision",
+        "--plot-precision",
         type=int,
         default=10,
         help="Significant digits per value in the visualisation snapshots. Checkpoints are lossless.",
@@ -249,14 +251,14 @@ def parse_arguments():
     balancing = parser.add_argument_group("load balancing")
     balancing.add_argument(
         "--load-balancing",
-        choices=["hardcoded", "none"] + list(RuntimeLoadBalancings),
-        default="hardcoded",
-        help="hardcoded: decomposition of the regular mesh, computed offline. none: a single tree. spread-out and spread-out-once-grid-stagnates: SpreadOut and SpreadOutOnceGridStagnates decide at runtime.",
+        choices=["offline", "none"] + list(RuntimeLoadBalancings),
+        default="offline",
+        help="offline: Decomposition of the mesh, computed offline. If --mesh-file is given, it loads in previously stored mesh file, otherwise assumes the input mesh is regular. none: A single tree. spread-out and spread-out-once-grid-stagnates: Dynamic load balancing at runtime.",
     )
     balancing.add_argument(
         "--mesh-file",
         default=None,
-        help="Index file of a mesh snapshot (the mesh-*.peano-patch-file which --plot-mesh writes into the subdirectory meshes). The hardcoded load balancing decomposes this mesh instead of the regular one. The mesh has to be the one which the run constructs, i.e. use the same --domain-size, --volume-size, --patch-size and --amr-levels.",
+        help="Index file of a mesh snapshot (the mesh-*.peano-patch-file which --plot-mesh writes into the subdirectory meshes). The offline load balancing decomposes this mesh instead of the regular one. The mesh has to be the one which the run constructs, i.e. use the same --domain-size, --volume-size, --patch-size and --amr-levels.",
     )
     balancing.add_argument(
         "--mesh-snapshot",
@@ -266,43 +268,32 @@ def parse_arguments():
     )
     balancing.add_argument(
         "--decomposition",
-        choices=["equidistant", "quantised"],
+        choices=[
+            "equidistant",
+            "multiscale-quantised",
+        ],
         default="equidistant",
-        help="Chunk sizes of the hardcoded load balancing. equidistant: every tree gets the same number of cells. quantised: chunk sizes are multiples of 3^(k*d) cells as coarse as --quantised-tolerance allows, i.e. trees hold (almost) complete subtrees and few virtual cells. The trees fork as early as possible: quantised implies --bottom-up-propagation.",
+        help="Chunk sizes of the offline load balancing. equidistant: every tree gets the same number of cells. multiscale-quantised: the cuts move from their equidistant positions to the edges of coarse cells, the coarsest level first, as far as --quantised-tolerance allows, such that fewer trees share a cell (also on adaptive meshes, with --mesh-file).",
     )
     balancing.add_argument(
         "--quantised-tolerance",
         type=float,
-        default=0.1,
-        help="Largest relative deviation of a quantised chunk from the optimum (--decomposition quantised).",
-    )
-    balancing.add_argument(
-        "--bottom-up-propagation",
-        action="store_true",
-        help="Second pass of the quantised decomposition: the trees fork as soon as the mesh has reached the level of their root cells instead of waiting for the finest level (hardcoded load balancing, bottom-up splits only).",
+        default=0.5,
+        help="Largest relative deviation of a chunk from the optimum (--decomposition multiscale-quantised).",
     )
     balancing.add_argument(
         "--multiscale-tree-topology",
-        action="store_true",
-        help="Third pass of the quantised decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy. Implies --bottom-up-propagation.",
-    )
-    balancing.add_argument(
-        "--traversal",
-        choices=["bfs_finest_first", "bfs", "dfs", "sfc"],
-        default=None,
-        help="Order in which the offline plan hands out the leaves. The default is sfc (chunks along the space-filling curve, in the order in which Peano forks the trees) with --bottom-up-propagation or --multiscale-tree-topology, and bfs_finest_first otherwise.",
-    )
-    balancing.add_argument(
-        "--split-mode",
-        choices=["bottom-up", "top-down", "inferred"],
-        default="bottom-up",
-        help="How Peano picks the cells of a split (hardcoded load balancing only).",
+        nargs="?",
+        choices=list(MultiscaleTreeTopologyModes),
+        const="on",
+        default="off",
+        help="Third pass of the offline decomposition: multiscale tree topologies fork one coarse cell and split again, i.e. the trees form a hierarchy. Trees which share a mixed cell without tree 0 form a hierarchy, too: one of them forks the others. The option without a value means on. on-with-post-smoothing: additionally, one largest and one smallest tree exchange cells with their neighbours along the space-filling curve.",
     )
     balancing.add_argument(
         "--trees",
         type=int,
         default=os.cpu_count(),
-        help="Number of trees (subdomains) of the hardcoded load balancing. They all live on rank 0, i.e. one tree per thread.",
+        help="Number of trees (subdomains) of the offline load balancing. They all live on rank 0, i.e. one tree per thread.",
     )
 
     build = parser.add_argument_group("build")
@@ -365,19 +356,10 @@ def parse_arguments():
         and arguments.ko_sigma > 0.0
     ):
         parser.error("--amr-levels with --scheme fd4 does not support --ko-sigma yet")
-    if arguments.load_balancing == "hardcoded" and arguments.trees < 2:
-        parser.error("--trees has to be at least 2 for the hardcoded load balancing")
-    if arguments.mesh_file is not None and arguments.load_balancing != "hardcoded":
-        parser.error("--mesh-file requires --load-balancing hardcoded")
-    arguments.bottom_up_propagation = (
-        arguments.bottom_up_propagation
-        or arguments.multiscale_tree_topology
-        or arguments.decomposition == "quantised"
-    )
-    if arguments.bottom_up_propagation and arguments.split_mode != "bottom-up":
-        parser.error(
-            "--bottom-up-propagation, --multiscale-tree-topology and --decomposition quantised need --split-mode bottom-up"
-        )
+    if arguments.load_balancing == "offline" and arguments.trees < 2:
+        parser.error("--trees has to be at least 2 for the offline load balancing")
+    if arguments.mesh_file is not None and arguments.load_balancing != "offline":
+        parser.error("--mesh-file requires --load-balancing offline")
     if arguments.quantised_tolerance < 0.0:
         parser.error("--quantised-tolerance must not be negative")
     if arguments.checkpoint_interval < 0.0 or arguments.plot_interval < 0.0:
@@ -469,7 +451,7 @@ def create_numerical_scheme(solver, arguments):
             solver,
             first_plot_time_stamp=arguments.first_checkpoint,
             time_in_between_plots=arguments.plot_interval,
-            plotter_precision=arguments.checkpoint_precision,
+            plotter_precision=arguments.plot_precision,
             output_path=arguments.output_directory,
         )
         solver.add_plotter(plotter)
@@ -527,13 +509,14 @@ def read_mesh_file(arguments):
         dimensions=3,
         domain_offset=[-arguments.domain_size / 2.0] * 3,
         domain_size=[arguments.domain_size] * 3,
+        merge_subtrees=True,
     )
 
 
 def create_load_balancing(arguments):
     """! Name and constructor arguments of the load balancing strategy
 
-    The hardcoded strategy splits the regular mesh into arguments.trees trees
+    The offline load balancing splits the regular mesh into arguments.trees trees
     of the same number of cells, i.e. the outcome SpreadOutOnceGridStagnates
     aims for. The splits are computed offline on a synthetic regular tree
     along the space-filling curve, and all trees live on rank 0. AMR levels
@@ -559,39 +542,46 @@ def create_load_balancing(arguments):
             domain_offset=[-arguments.domain_size / 2.0] * 3,
             domain_size=[arguments.domain_size] * 3,
         )
-    if arguments.decomposition == "quantised":
-        decomposition = Decomposition.quantised_splitting(
+    if arguments.decomposition == "multiscale-quantised":
+        decomposition = Decomposition.multiscale_quantised_splitting(
             peano_tree=tree,
             number_of_subtrees=arguments.trees,
-            dimension=3,
             maximum_imbalance=arguments.quantised_tolerance,
+            periodic_BC=[False, False, False],
         )
     else:
         decomposition = Decomposition.equidistant_splitting(
-            peano_tree=tree, number_of_subtrees=arguments.trees
+            peano_tree=tree,
+            number_of_subtrees=arguments.trees,
         )
-    traversal = arguments.traversal or (
-        "sfc" if arguments.bottom_up_propagation else "bfs_finest_first"
-    )
     SplitTrees.split_tree(
         tree,
         decomposition=decomposition,
-        traversal=traversal,
         periodic_BC=[False, False, False],
-        bottom_up_propagation=arguments.bottom_up_propagation,
-        multiscale_tree_topology=arguments.multiscale_tree_topology,
+        multiscale_tree_topology=MultiscaleTreeTopologyModes[
+            arguments.multiscale_tree_topology
+        ],
     )
+    # On adaptive meshes, the decomposition can yield fewer trees than the
+    # --trees requested (it cannot cut every chunk): the plan only holds the
+    # trees which receive cells. The ranks are assigned to these.
+    actual_trees = max((split.target for split in extract_split_plan(tree)), default=0) + 1
+    if actual_trees != arguments.trees:
+        print(f"The decomposition yields {actual_trees} trees, not the {arguments.trees} requested")
     destination_ranks = Hardcoded.assign_trees_to_ranks_round_Robin(
-        number_of_subtrees=tree.number_of_subtrees, max_ranks=1
+        number_of_subtrees=actual_trees, max_ranks=1
     )
     configuration, _ = Hardcoded.create_constructor_initialisation_string(
-        tree, destination_ranks, modes=SplitModes[arguments.split_mode]
+        tree, destination_ranks
     )
     return "toolbox::loadbalancing::strategies::Hardcoded", configuration
 
 
 def main():
     arguments = parse_arguments()
+    # Set before anything else, as e.g. the offline load balancing only draws
+    # its decomposition if the logger is already in visualisation mode
+    peano4.api.Logger().verbosity = Verbosities[arguments.verbosity]
 
     project = exahype2.api.Project(
         namespace=["benchmarks", "exagrype", "singleblackhole"],

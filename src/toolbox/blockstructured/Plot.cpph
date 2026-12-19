@@ -1,0 +1,117 @@
+// This file is part of the Peano project. For conditions of distribution and
+// use, please see the copyright notice at www.peano-framework.org
+#include "peano4/utils/Loop.h"
+
+
+template <typename T, typename Writer, typename DataWriter>
+void toolbox::blockstructured::plotPatchCellData(
+  Writer&                                      writer,
+  DataWriter&                                  dataWriter,
+  const tarch::la::Vector<Dimensions, double>& cellCentre,
+  const tarch::la::Vector<Dimensions, double>& cellSize,
+  double                                       patchScaling,
+  int                                          dofsPerAxis,
+  int                                          unknowns,
+  T*                                           data
+) {
+  const int patchIndex = writer.plotPatch(
+    cellCentre - cellSize * patchScaling * 0.5,
+    cellSize * patchScaling
+  );
+  int index = dataWriter.getFirstCellWithinPatch(patchIndex);
+
+  int currentDoF = 0;
+  dfor(k, dofsPerAxis) {
+    dataWriter.plotCell(index, data + currentDoF);
+    index++;
+    currentDoF += unknowns;
+  }
+}
+
+
+template <typename T, std::size_t N, typename Writer, typename DataWriter>
+void toolbox::blockstructured::plotPatchCellData(
+  Writer&                                      writer,
+  DataWriter&                                  dataWriter,
+  const tarch::la::Vector<Dimensions, double>& cellCentre,
+  const tarch::la::Vector<Dimensions, double>& cellSize,
+  double                                       patchScaling,
+  int                                          dofsPerAxis,
+  int                                          unknowns,
+  const T*                                     data,
+  const std::array<int, N>&                    selection
+) {
+  const int patchIndex = writer.plotPatch(
+    cellCentre - cellSize * patchScaling * 0.5,
+    cellSize * patchScaling
+  );
+  int index = dataWriter.getFirstCellWithinPatch(patchIndex);
+
+  int currentDoF = 0;
+  dfor(k, dofsPerAxis) {
+    T selectedData[N];
+    for (std::size_t i = 0; i < N; i++) {
+      selectedData[i] = data[currentDoF + selection[i]];
+    }
+    dataWriter.plotCell(index, selectedData);
+    index++;
+    currentDoF += unknowns;
+  }
+}
+
+
+template <typename T, typename Writer, typename DataWriter>
+void toolbox::blockstructured::plotPatchVertexData(
+  Writer&                                      writer,
+  DataWriter&                                  dataWriter,
+  const tarch::la::Vector<Dimensions, double>& cellCentre,
+  const tarch::la::Vector<Dimensions, double>& cellSize,
+  double                                       patchScaling,
+  int                                          dofsPerAxis,
+  int                                          unknowns,
+  T*                                           data
+) {
+  const int patchIndex = writer.plotPatch(
+    cellCentre - cellSize * patchScaling * 0.5,
+    cellSize * patchScaling
+  );
+  int index = dataWriter.getFirstVertexWithinPatch(patchIndex);
+
+  int currentDoF = 0;
+  dfor(k, dofsPerAxis) {
+    dataWriter.plotVertex(index, data + currentDoF);
+    index++;
+    currentDoF += unknowns;
+  }
+}
+
+
+template <typename T, std::size_t N, typename Writer, typename DataWriter>
+void toolbox::blockstructured::plotPatchVertexData(
+  Writer&                                      writer,
+  DataWriter&                                  dataWriter,
+  const tarch::la::Vector<Dimensions, double>& cellCentre,
+  const tarch::la::Vector<Dimensions, double>& cellSize,
+  double                                       patchScaling,
+  int                                          dofsPerAxis,
+  int                                          unknowns,
+  const T*                                     data,
+  const std::array<int, N>&                    selection
+) {
+  const int patchIndex = writer.plotPatch(
+    cellCentre - cellSize * patchScaling * 0.5,
+    cellSize * patchScaling
+  );
+  int index = dataWriter.getFirstVertexWithinPatch(patchIndex);
+
+  int currentDoF = 0;
+  dfor(k, dofsPerAxis) {
+    T selectedData[N];
+    for (std::size_t i = 0; i < N; i++) {
+      selectedData[i] = data[currentDoF + selection[i]];
+    }
+    dataWriter.plotVertex(index, selectedData);
+    index++;
+    currentDoF += unknowns;
+  }
+}

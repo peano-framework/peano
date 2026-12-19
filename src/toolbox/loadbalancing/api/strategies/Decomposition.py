@@ -1,8 +1,35 @@
 # This file is part of the ExaHyPE2 project. For conditions of decomposition and
 # use, please see the copyright notice at www.peano-framework.org
 
+import bisect
+import itertools
+import numpy as np
+
+from collections import Counter
+
 from ..Tree import Tree
-from .Utils import no_split_result
+from . import TreeArrays
+
+
+class ChunkSizes(list):
+    """!
+
+    Number of leaves per tree of a decomposition
+
+    It is a list of sizes. On top, it records whether
+    LeavesAlongSFC.distribute_leaves_along_sfc() shall move the cuts between the chunks
+    afterwards, see NeighbourBalancing. The sizes in the list are the ones before this
+    post-smoothing. A plain list is distributed as it is.
+
+    fixed_ends lists the positions along the space-filling curve of those cuts which neither
+    the post-smoothing nor the alignment with coarse cells may move.
+
+    """
+
+    def __init__(self, sizes, balance_neighbours: bool = False, fixed_ends=()):
+        super().__init__(sizes)
+        self.balance_neighbours = balance_neighbours
+        self.fixed_ends = list(fixed_ends)
 
 
 def equidistant_splitting(
@@ -10,16 +37,28 @@ def equidistant_splitting(
     number_of_subtrees: int,
     verbose=False,
 ):
+    """!
+
+    Equidistant splitting
+
+    The cuts are never post-smoothed (ADR 0006).
+
+    @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
+      Tree to decompose. Only its number of leaves is used.
+
+    @param number_of_subtrees: int
+      Number of trees.
+
+    @param verbose: bool
+      Print the plan.
+
+    @return ChunkSizes
+      Number of leaves per tree.
+    """
+    total_leaves = int(peano_tree.number_of_leaves)
+
     if number_of_subtrees <= 1:
-        return no_split_result(
-            f"No splitting requested (number_of_subtrees = {number_of_subtrees})."
-        )
-
-    total_leaves = peano_tree.number_of_leaves
-
-    if total_leaves == 0:
-        print("No leaf nodes found in subtree 0 to split.")
-        return (False, [])
+        return ChunkSizes([total_leaves])
 
     # Calculate how many leaves each subtree should get for balanced decomposition
     leaves_per_subtree, remaining_leaves = divmod(total_leaves, number_of_subtrees)
@@ -41,7 +80,7 @@ def equidistant_splitting(
         )
         print(f"Decomposition plan: {decomposition}")
 
-    return decomposition
+    return ChunkSizes(decomposition)
 
 
 def _equidistant_chunks(number_of_leaves: int, number_of_subtrees: int) -> list[int]:
@@ -58,166 +97,271 @@ def _equidistant_chunks(number_of_leaves: int, number_of_subtrees: int) -> list[
     return [chunk + (1 if i < residual else 0) for i in range(number_of_subtrees)]
 
 
-def quantised_chunk_sizes(
-    number_of_leaves: int,
-    number_of_subtrees: int,
-    dimension: int,
-    maximum_imbalance: float = 0.1,
-) -> list[int]:
+def _cell_intervals(weights, sequence, colours) -> list[tuple[int, int, int, bool]]:
     """!
+    Leaves of each cell as interval of the space-filling curve
 
-    Chunk sizes of the quantised decomposition
+    The curve is hierarchical, i.e. the leaves below a cell follow each other. We
+    run bottom-up: each leaf hands its position on to all of its ancestors.
 
-    A chunk of the size @f$ m \\cdot 3^{kd} @f$ consists of @f$ m @f$ complete cells of the
-    level which is @f$ k @f$ levels above the leaves, if the chunk starts at a multiple of
-    @f$ 3^{kd} @f$ along the space-filling curve. The routine therefore asks for
-    chunks which are as quantised as the balance allows:
+    ## Arguments:
 
-    - The optimum is @f$ N/n @f$ leaves per tree. A chunk is admissible if it deviates from the
-      optimum by at most maximum_imbalance (relative), i.e. it lies in the
-      window @f$ [(1-\\epsilon) N/n, (1+\\epsilon) N/n] @f$.
-    - @f$ k_{max} @f$ is the largest @f$ k @f$ such that @f$ 3^{kd} @f$ does not exceed
-      the upper bound of the window.
-    - For @f$ k = k_{max}, k_{max}-1, \\ldots, 1 @f$, we hand out as many chunks of
-      multiples of @f$ 3^{kd} @f$ as possible: the multiple closest to the mean of the
-      remaining leaves over the remaining trees, as long as this chunk is admissible and
-      the mean of the rest remains admissible. If there is no such chunk, we continue with
-      @f$ k-1 @f$.
-    - The remaining trees share the remaining leaves equidistantly.
+    @param weights: [numpy array]
+      As returned by TreeArrays.read_arrays().
 
-    The chunks come out coarse first. Each chunk thus starts at a multiple of its own
-    granularity: all chunks before it have a coarser granularity, and a coarser granularity
-    is a multiple of a finer one. With maximum_imbalance=0, the outcome is the equidistant
-    decomposition.
+    @param sequence: [(int, tuple)]
+      Leaves of tree 0 along the curve, see LeavesAlongSFC.leaves_along_curve().
 
-    @param number_of_leaves: int
-      Number of leaves to hand out.
+    @param colours: [numpy array]
+      As returned by TreeArrays.read_arrays().
 
-    @param number_of_subtrees: int
-      Number of chunks.
+    ## Returns:
 
-    @param dimension: int
-      Spatial dimension d.
-
-    @param maximum_imbalance: float
-      Largest relative deviation of a chunk from the optimum which we accept for
-      the quantised chunks. 0.1 means ten percent.
+    One entry (level, start, end, holds_leaves_elsewhere) per cell which has leaves on the
+    curve, coarsest level first and along the curve within a level. The cell holds the
+    leaves [start, end) of the curve. The flag says that it has leaves of tree 0 which are
+    not part of the curve, i.e. which lie along a periodic boundary.
     """
-    assert maximum_imbalance >= 0.0, "maximum_imbalance has to be non-negative"
-    optimum = number_of_leaves / number_of_subtrees
-    lower = optimum * (1.0 - maximum_imbalance)
-    upper = optimum * (1.0 + maximum_imbalance)
 
-    def admissible(size: float) -> bool:
-        return size >= 1 and lower <= size <= upper
+    def ancestors(level, index):
+        for coarser in range(level, -1, -1):
+            yield (coarser, tuple(i // 3 ** (level - coarser) for i in index))
 
-    granularity = 3**dimension
-    largest_exponent = 0
-    while granularity ** (largest_exponent + 1) <= upper:
-        largest_exponent += 1
+    intervals = {}
+    for position, leaf in enumerate(sequence):
+        for cell in ancestors(*leaf):
+            start, _ = intervals.setdefault(cell, (position, position + 1))
+            intervals[cell] = (start, position + 1)
 
-    chunks = []
-    remaining_leaves = number_of_leaves
-    remaining_trees = number_of_subtrees
-    for exponent in range(largest_exponent, 0, -1):
-        step = granularity**exponent
-        while remaining_trees > 1:
-            mean = remaining_leaves / remaining_trees
-            nearest = round(mean / step)
-            candidates = sorted(
-                (m * step for m in (nearest - 1, nearest, nearest + 1) if m >= 1),
-                key=lambda size: abs(size - mean),
+    on_curve = set(sequence)
+    elsewhere = set()
+    for level, mask in enumerate(TreeArrays.leaf_masks(weights)):
+        for index in np.argwhere(mask & (colours[level] == 0)):
+            leaf = (level, tuple(int(i) for i in index))
+            if leaf not in on_curve:
+                elsewhere.update(ancestors(*leaf))
+
+    return sorted(
+        (
+            (cell[0], start, end, cell in elsewhere)
+            for cell, (start, end) in intervals.items()
+        ),
+        key=lambda entry: entry[:2],
+    )
+
+
+def _markers(cuts: list[int], start: int, end: int, elsewhere: bool) -> set[int]:
+    """!
+    Trees which own leaves of a cell
+
+    @param cuts: [int]
+      Start of the first chunk, the cuts, and the end of the last chunk. The jth chunk
+      belongs to tree j+1, the last one to tree 0.
+
+    @param start: int
+      First leaf of the cell along the curve.
+
+    @param end: int
+      End of the leaves of the cell.
+
+    @param elsewhere: bool
+      The cell has leaves of tree 0 which are not part of the curve.
+    """
+    number_of_trees = len(cuts) - 1
+    first = bisect.bisect_right(cuts, start) - 1
+    last = bisect.bisect_left(cuts, end) - 1
+    markers = {
+        (chunk + 1) % number_of_trees
+        for chunk in range(first, last + 1)
+        if cuts[chunk] < cuts[chunk + 1]
+    }
+    if elsewhere:
+        markers.add(0)
+    return markers
+
+
+def _move_cuts_out_of_cells(
+    cuts: list[int],
+    cells: list[tuple[int, int, int, bool]],
+    lower: float,
+    upper: float,
+    optimum: float,
+    elsewhere: int,
+) -> tuple[list[int], list[int]]:
+    """!
+    Move cuts to the edges of cells which several trees share
+
+    We run through the cells top down, see _cell_intervals(). A cut within a cell can
+    leave it over its left or right edge only. A cell which has cuts inside hence can lose
+    the tree in front of its first cut (which moves to the left edge) and the tree behind
+    its last cut (which moves to the right edge). We try all combinations of the two and
+    take the one which leaves the fewest markers, provided all chunks which change stay
+    within [lower, upper]. Among equally good ones, we take the one with the smallest
+    largest deviation from the optimum.
+
+    A moved cut sits on the edge of its cell. It is not inside this cell or any of its
+    descendants, i.e. it never moves again. A cut moves within a cell only, so it never
+    enters a coarser cell or one which has been handled before.
+
+    ## Arguments:
+
+    @param cuts: [int]
+      Start of the first chunk, the cuts, and the end of the last chunk.
+
+    @param cells: [(int, int, int, bool)]
+      As returned by _cell_intervals(). Their edges have to be admissible cuts, or the
+      cells must not have a cut inside.
+
+    @param lower: float
+      Smallest admissible chunk.
+
+    @param upper: float
+      Largest admissible chunk.
+
+    @param optimum: float
+      Number of leaves per tree.
+
+    @param elsewhere: int
+      Leaves of the last chunk which are not part of the curve.
+
+    ## Returns:
+
+    The new cuts and the sorted numbers (indices into cuts) of the moved ones.
+
+    """
+    cuts = list(cuts)
+    moved = set()
+    for _, start, end, holds_elsewhere in cells:
+        first = bisect.bisect_right(cuts, start, 1, len(cuts) - 1)
+        last = bisect.bisect_left(cuts, end, 1, len(cuts) - 1) - 1
+        if first > last:
+            continue
+
+        best = None
+        best_score = (len(_markers(cuts, start, end, holds_elsewhere)), 0.0)
+        for left, right in itertools.product(
+            [(first, None), (first, start), (first, end)],
+            [(last, None), (last, start), (last, end)],
+        ):
+            candidate = list(cuts)
+            for i, position in (left, right):
+                if position is not None:
+                    candidate[i] = position
+            changed = [i for i in {first, last} if candidate[i] != cuts[i]]
+            if not changed or any(a > b for a, b in zip(candidate, candidate[1:])):
+                continue
+            sizes = [
+                candidate[chunk + 1]
+                - candidate[chunk]
+                + (elsewhere if chunk == len(cuts) - 2 else 0)
+                for i in changed
+                for chunk in (i - 1, i)
+            ]
+            if not all(max(1.0, lower) <= size <= upper for size in sizes):
+                continue
+            score = (
+                len(_markers(candidate, start, end, holds_elsewhere)),
+                max(abs(size - optimum) for size in sizes),
             )
-            chunk = next(
-                (
-                    size
-                    for size in candidates
-                    if admissible(size)
-                    and (
-                        remaining_trees == 2
-                        and admissible(remaining_leaves - size)
-                        or remaining_trees > 2
-                        and admissible(
-                            (remaining_leaves - size) / (remaining_trees - 1)
-                        )
-                    )
-                ),
-                None,
-            )
-            if chunk is None:
-                break
-            chunks.append(chunk)
-            remaining_leaves -= chunk
-            remaining_trees -= 1
+            if score[0] < best_score[0] or (best and score < best_score):
+                best, best_score = (candidate, changed), score
 
-    return chunks + _equidistant_chunks(remaining_leaves, remaining_trees)
+        if best:
+            cuts = best[0]
+            moved.update(best[1])
+    return cuts, sorted(moved)
 
 
-def quantised_splitting(
+def multiscale_quantised_splitting(
     peano_tree: Tree,
     number_of_subtrees: int,
-    dimension: int,
-    maximum_imbalance: float = 0.1,
+    maximum_imbalance: float = 0.5,
     verbose=False,
+    periodic_BC: list[bool] | None = None,
 ):
     """!
 
-    Quantised splitting
+    Multiscale quantised splitting
 
-    This is the first pass of the quantised decomposition (see the ADR
-    toolbox/loadbalancing/adrs/0003). It hands out chunks of
-    the type @f$ m \\cdot 3^{kd} @f$ leaves, i.e. chunks which are (multiples of) complete
-    subtrees. First, it maximises the partitions of the coarsest granularity @f$ 3^{k_{max}d} @f$
-    which do not create an imbalance of more than maximum_imbalance. If this is not possible
-    anymore, it maximises the partitions of @f$ 3^{(k_{max}-1)d} @f$, and so forth. The
-    details are in quantised_chunk_sizes().
+    The routine looks at the cells of all levels, so it works on adaptive meshes, too. It
+    reduces the number of trees which share a coarse cell (ADR 0007):
 
-    The chunks come out coarse first, i.e. tree 0 gets the coarsest chunk. Along the
-    space-filling curve of a regular mesh, all chunks then are aligned with the cells of
-    their granularity.
+    - Cut the leaves along the space-filling curve equidistantly, between the atoms of
+      LeavesAlongSFC. Each leaf then has a marker, i.e. the number of its tree.
+    - Hand the markers on to the coarser levels: a cell has all markers of its children.
+    - Run through the levels top down. For each cell with two or more markers, try to move
+      the cuts inside the cell to its edges, such that the cell has fewer markers. All
+      chunks next to a moved cut have to stay within (1 plus/minus maximum_imbalance)
+      times the optimal size. See _move_cuts_out_of_cells().
+
+    The moved cuts are fixed.
+
+    ## Arguments:
 
     @param peano_tree: toolbox.loadbalancing.api.Tree.Tree
-      Tree to decompose. Only its number of leaves is used.
+      Tree to decompose. All leaves belong to tree 0.
 
     @param number_of_subtrees: int
       Number of trees.
 
-    @param dimension: int
-      Spatial dimension.
-
     @param maximum_imbalance: float
-      Relative deviation from the optimum which we tolerate for the quantised chunks.
+      Relative deviation from the optimum which we tolerate.
 
-    @return list of int
-      Number of leaves per tree.
+    @param verbose: bool
+      Print the plan.
+
+    @param periodic_BC: [bool] or None
+      One flag per axis. Has to match the argument of SplitTrees.split_tree().
+
+    @return ChunkSizes
+      Number of leaves per tree. Tree 0 gets the last chunk along the curve.
     """
+    # LeavesAlongSFC imports this module
+    from . import LeavesAlongSFC
+
+    assert maximum_imbalance >= 0.0, "maximum_imbalance has to be non-negative"
+    total_leaves = int(peano_tree.number_of_leaves)
+
     if number_of_subtrees <= 1:
-        return no_split_result(
-            f"No splitting requested (number_of_subtrees = {number_of_subtrees})."
-        )
+        return ChunkSizes([total_leaves])
 
-    total_leaves = peano_tree.number_of_leaves
-
-    if total_leaves == 0:
-        print("No leaf nodes found in subtree 0 to split.")
-        return (False, [])
-
-    decomposition = quantised_chunk_sizes(
-        total_leaves, number_of_subtrees, dimension, maximum_imbalance
+    weights, colours = TreeArrays.read_arrays(peano_tree)
+    sequence, atoms, elsewhere = LeavesAlongSFC.leaves_along_curve(
+        peano_tree, weights, colours, periodic_BC
     )
-    assert sum(decomposition) == total_leaves, "{} vs {}".format(
-        sum(decomposition), total_leaves
+    cells = _cell_intervals(weights, sequence, colours)
+    # Cuts have to be between two atoms, i.e. we ignore the cells within an atom
+    atoms_level = LeavesAlongSFC.atomic_level(peano_tree)
+    cells = [cell for cell in cells if cell[0] < atoms_level]
+
+    # Equidistant cuts. Tree j>0 gets the jth chunk, tree 0 the last one
+    equidistant = _equidistant_chunks(total_leaves, number_of_subtrees)
+    ends = LeavesAlongSFC._atomic_chunk_ends(atoms, equidistant[1:])
+    optimum = total_leaves / number_of_subtrees
+    initial_cuts = [0] + ends + [len(sequence)]
+    cuts, moved = _move_cuts_out_of_cells(
+        initial_cuts,
+        cells,
+        optimum * (1.0 - maximum_imbalance),
+        optimum * (1.0 + maximum_imbalance),
+        optimum,
+        elsewhere,
     )
+
+    chunks = [right - left for left, right in zip(cuts[:-1], cuts[1:])]
+    chunks[-1] += elsewhere
+    decomposition = chunks[-1:] + chunks[:-1]
+    fixed_ends = [cuts[i] for i in moved]
 
     if verbose:
-        print(
-            f"Splitting tree '{peano_tree._name}' into "
-            f"{number_of_subtrees} subtrees (quantised, maximum imbalance {maximum_imbalance})"
-        )
-        print(f"Found {total_leaves} leaf nodes across all levels for decomposition")
-        print(
-            f"Target decomposition: {total_leaves / number_of_subtrees} leaves per subtree"
-        )
+        for name, plan in (("equidistant", initial_cuts), ("final", cuts)):
+            shared = Counter(
+                level
+                for level, start, end, holds_elsewhere in cells
+                if len(_markers(plan, start, end, holds_elsewhere)) > 1
+            )
+            print(f"Cells shared between trees per level ({name}): {dict(shared)}")
+        print(f"Fixed cuts: {fixed_ends}")
         print(f"Decomposition plan: {decomposition}")
 
-    return decomposition
+    return ChunkSizes(decomposition, fixed_ends=fixed_ends)

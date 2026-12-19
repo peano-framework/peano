@@ -193,7 +193,7 @@ and ```--with-multithreading=tbb_extension``` and ```LIBS="-ltbb" to the configu
 
 See the above TBB section in the Intel toolchain for further information on using tbb vs tbb_extension.
 
-### Using MLIR
+### Setting up MLIR
 
 LLVM is build on Hamilton to include MLIR features so no extra steps are required to get access to it.
 See \ref documentation_toolchains_llvm for information on using it. When following the steps to build

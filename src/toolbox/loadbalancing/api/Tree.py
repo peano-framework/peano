@@ -1,8 +1,6 @@
 # This file is part of the ExaHyPE2 project. For conditions of distribution and
 # use, please see the copyright notice at www.peano-framework.org
 import numpy as np
-from .strategies.SFC import Peano_to_Cartesian_2d
-from .strategies.SFC import Peano_to_Cartesian_3d
 
 
 class Tree(object):
@@ -101,7 +99,7 @@ class Tree(object):
 	tree = RegularGridGenerator("test", max_level=3, dimensions=2)
 	
 	# Apply load balancing splitting
-	split_tree(tree, number_of_subtrees=3)
+	split_tree(tree, equidistant_splitting(tree, 3))
 	
 	# Generate visualization
 	TreeVisualizer(tree, dimensions=2, filename="balanced_tree")
@@ -112,14 +110,22 @@ class Tree(object):
 	"""
 
 	def __init__(self, name, dimension, domain_offset, domain_size):
-		"""
+		"""!
 		Initialize a new Tree object.
 		
-		Args:
-			name (str): Descriptive name for the tree (e.g., "RegularGrid" or filename)
-			dimension (int): Spatial dimension (2 for 2D, 3 for 3D)
-			domain_offset (tuple): Physical coordinates of domain origin
-			domain_size (tuple): Physical size of domain in each dimension
+		## Arguments:
+
+		@param name: str
+		  Descriptive name for the tree (e.g., "RegularGrid" or filename)
+
+		@param dimension: int
+		  Spatial dimension (2 for 2D, 3 for 3D)
+
+		@param domain_offset: tuple
+		  Physical coordinates of domain origin
+
+		@param domain_size: tuple
+		  Physical size of domain in each dimension
 		"""
 		self._name			=	name
 		self._dimension		=	dimension
@@ -136,7 +142,6 @@ class Tree(object):
 		self._split_pattern	= [] # not yet calculated
 
 		self._max_level		= -1
-		self._weighted		= False
 
 
 	@property
@@ -178,7 +183,7 @@ Split pattern:	"""
 		return result
 
 
-	def read_in_tree_from_arrays(self, input_tree_arrays, max_level, weighted=False):
+	def read_in_tree_from_arrays(self, input_tree_arrays, max_level):
 
 		self._subtree_count = len(input_tree_arrays)
 		self._max_level		= max_level
@@ -203,12 +208,11 @@ Split pattern:	"""
 		#actual read in
 		for i in range(self._subtree_count):
 			for level in range(self._max_level):
-				self.read_in_level_array(input_tree_arrays[i][level], i, level)
+				# A tree without any cell of this level has no array for it
+				if input_tree_arrays[i][level] is not None:
+					self.read_in_level_array(input_tree_arrays[i][level], i, level)
 
 		self.update_split_pattern()
-
-		if self._weighted:
-			self.update_weight()
 
 
 	def read_in_level_array(self, input_level_arrays, subtree_id, level):
@@ -225,16 +229,13 @@ Split pattern:	"""
 							self._tree_arrays[level][a][b][c] = (input_level_arrays[a][b][c], subtree_id)
 
 
-	def read_in_tree_from_artificial(self, input_artificial_arrays, max_level, weighted=False):
+	def read_in_tree_from_artificial(self, input_artificial_arrays, max_level):
 		self._subtree_count = 1
 		self._max_level		= max_level
 
 		self._tree_arrays 	= input_artificial_arrays
 
 		self.update_split_pattern()
-
-		if self._weighted:
-			self.update_weight()
 
 
 	def update_split_pattern(self):
@@ -263,8 +264,3 @@ Split pattern:	"""
 								elif self._tree_arrays[level+1][3*a][3*b][3*c][0]==0: #no children
 									self._leaf_count += 1
 									self._split_pattern[self._tree_arrays[level][a][b][c][1]] += 1
-
-
-	def update_weight(self):
-		#todo
-		return 0

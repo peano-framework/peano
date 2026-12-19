@@ -25,7 +25,12 @@ std::string peano4::SplitInstruction::toString(
 
 std::string peano4::SplitInstruction::toString() const {
   std::ostringstream msg;
-  msg << "(" << toString(mode) << ",#cells=" << numberOfFineGridCells << ")";
+  msg << "(" << toString(mode) << ",#cells=" << numberOfFineGridCells;
+  if (range.has_value()) {
+    msg << ",firstCell=" << range->firstCell << ",lastCell=" << range->lastCell
+        << ",cellWidth=" << range->cellWidth;
+  }
+  msg << ")";
   return msg.str();
 }
 

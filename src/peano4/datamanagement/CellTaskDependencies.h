@@ -2,6 +2,36 @@
 // use, please see the copyright notice at www.peano-framework.org
 #pragma once
 
+/**
+ * @file
+ *
+ * Dependencies of the tasks spawned per cell
+ *
+ * The producer of the producer-consumer task graph compiler
+ * (peano4.api.taskgraph.compiler.CellTaskProducerConsumer) spawns the
+ * touchCellFirstTime() and the touchCellLastTime() of an action set as
+ * tasks. The routines here compute the dependencies of these tasks, so
+ * the generated code only has to call them.
+ *
+ * Each cell holds the number of its first task, the number of its last
+ * task and an array with 3^d entries, the children tasks. The numbers
+ * are tarch::multicore::TaskEnumerator::NoNumber if there is no task.
+ * The first task of a cell depends on the first task of its parent. A
+ * cell reserves the number of its last task in touchCellFirstTime() and
+ * writes it into the entry of its parent's array which belongs to its
+ * position within the parent. The parent's touchCellLastTime() is invoked
+ * after all children have been visited, i.e. it finds all numbers in the
+ * array. Its last task depends on its own first task and on the last
+ * tasks of all children, i.e. it runs after the cell's whole subtree.
+ * Why the last number is reserved so early: the child tells the parent
+ * about a task which is spawned only once the child has left.
+ *
+ * If an action set spawns several tasks per cell, the first task depends
+ * on the first task of the previous action set, and the last task on the
+ * last task of the previous action set. This preserves the order of the
+ * action sets.
+ */
+
 #include <set>
 
 #include "peano4/utils/Globals.h"
@@ -10,34 +40,6 @@
 
 namespace peano4 {
   namespace datamanagement {
-    /**
-     * @page peano4_datamanagement_CellTaskDependencies Dependencies of the tasks spawned per cell
-     *
-     * The producer of the producer-consumer task graph compiler
-     * (peano4.api.taskgraph.compiler.CellTaskProducerConsumer) spawns the
-     * touchCellFirstTime() and the touchCellLastTime() of an action set as
-     * tasks. The routines here compute the dependencies of these tasks, so
-     * the generated code only has to call them.
-     *
-     * Each cell holds the number of its first task, the number of its last
-     * task and an array with 3^d entries, the children tasks. The numbers
-     * are tarch::multicore::TaskEnumerator::NoNumber if there is no task.
-     * The first task of a cell depends on the first task of its parent. A
-     * cell reserves the number of its last task in touchCellFirstTime() and
-     * writes it into the entry of its parent's array which belongs to its
-     * position within the parent. The parent's touchCellLastTime() is invoked
-     * after all children have been visited, i.e. it finds all numbers in the
-     * array. Its last task depends on its own first task and on the last
-     * tasks of all children, i.e. it runs after the cell's whole subtree.
-     * Why the last number is reserved so early: the child tells the parent
-     * about a task which is spawned only once the child has left.
-     *
-     * If an action set spawns several tasks per cell, the first task depends
-     * on the first task of the previous action set, and the last task on the
-     * last task of the previous action set. This preserves the order of the
-     * action sets.
-     */
-
     /**
      * Position of a cell within the array of children tasks of its parent
      *

@@ -27,20 +27,23 @@ where XX has to be replaced by the actual compute capability of the device.
 
 Note: We set the C++ compiler standard to 17. This is due to an issue with LLVM Clang itself. See https://github.com/llvm/llvm-project/issues/61327.
 
-### Using MLIR
-
-Building a benchmark that uses MLIR requires our dslhype-opt executable, which must first be built.
-Navigate to src/exahype2/mlir and enter the commands
-~~~~~~~~~~~~~
-mkdir build && cd build
-cmake ..
-cmake --build .
-~~~~~~~~~~~~~
-The output bin directory should then be added to your PATH.
+### Setting up MLIR
 
 When using GPU offloading with MLIR we require that the GPU vendor and architecture is set more explicitly when configuring Peano.
 This is done with --with-gpu-vendor=amd|nvidia and --with-gpu-architecture=gfxXXX|sm_XX.
 With these options set you do not need to the relevant flags in CXXFLAGS and LDFLAGS.
+
+We also require xdsl and xdslhype to use our optional passes. xdsl can be installed like
+most python libraries
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+pip install xdsl
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+xdslhype must first be cloned from GitHub, before installing similarly.
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+git clone https://github.com/xdslproject/xdslhype.git
+pip install xdslhype/
+~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ### Building MLIR
 
@@ -52,7 +55,19 @@ git clone --depth 1 https://github.com/llvm/llvm-project.git
 ~~~~~~~~~~~~~~~~~
 
 In general, building MLIR just involves adding "mlir" to the LLVM_ENABLE_PROJECTS CMake option.
-See https://mlir.llvm.org/getting_started/ for information. However, we generally want to build with
+See https://mlir.llvm.org/getting_started/ for information. The command will be similar to
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+CC=clang CXX=clang++ cmake -S llvm -B build \
+      -DLLVM_ENABLE_PROJECTS="clang;clang-tools-extra;lld;mlir" \
+      -DLLVM_ENABLE_RUNTIMES="compiler-rt;libunwind;libcxx;libcxxabi;openmp" \
+      -DLLVM_TARGETS_TO_BUILD="host" \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=$(pwd)/../llvm-23.1.7-x86 \
+      -G "Ninja" \
+      -DLIBOMP_ARCH="x86_64"
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+However, we generally want to build with
 offloading support. To do so follow the following steps. Note that it assumes the existence of some clang version,
 but we will build a new version of it.
 

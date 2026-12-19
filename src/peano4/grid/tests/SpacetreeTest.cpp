@@ -103,7 +103,123 @@ void peano4::grid::tests::SpacetreeTest::testGetAdjacentDomainIds() {
 }
 
 
+void peano4::grid::tests::SpacetreeTest::testRangesAlongCurve() {
+  constexpr int    CellsPerAxis  = 9;
+  constexpr int    NumberOfCells = Dimensions == 2 ? 81 : 729;
+  constexpr double H             = 1.0 / CellsPerAxis;
+
+  Spacetree tree(
+    tarch::la::Vector<Dimensions, double>(0.0),
+    tarch::la::Vector<Dimensions, double>(1.0)
+  );
+  const AutomatonState root         = tree._root;
+  AutomatonState       invertedRoot = root;
+  invertedRoot.setInverted(true);
+
+  std::vector<AutomatonState> cells(NumberOfCells, root);
+  for (int i = 0; i < NumberOfCells; i++) {
+    int remainder = i;
+    for (int d = 0; d < Dimensions; d++) {
+      cells[i].setX(d, (remainder % CellsPerAxis) * H);
+      cells[i].setH(d, H);
+      remainder /= CellsPerAxis;
+    }
+    cells[i].setLevel(root.getLevel() + 2);
+  }
+  auto centre =
+    [](const AutomatonState& cell) -> tarch::la::Vector<Dimensions, double> {
+    return cell.getX() + 0.5 * cell.getH();
+  };
+
+  // The position of a cell along the curve is the number of cells before it
+  std::vector<int> cellAtPosition(NumberOfCells, -1);
+  for (int i = 0; i < NumberOfCells; i++) {
+    int position = 0;
+    for (int j = 0; j < NumberOfCells; j++) {
+      const int order = Spacetree::
+        compareAlongCurve(root, centre(cells[j]), centre(cells[i]), H);
+      validateEquals((order == 0), (i == j));
+      validateEquals(
+        Spacetree::
+          compareAlongCurve(invertedRoot, centre(cells[j]), centre(cells[i]), H),
+        -order
+      );
+      if (order < 0) {
+        position++;
+      }
+    }
+    validateEquals(cellAtPosition[position], -1);
+    cellAtPosition[position] = i;
+  }
+
+  for (int position = 1; position < NumberOfCells; position++) {
+    const double distance = tarch::la::norm2(
+      centre(cells[cellAtPosition[position]])
+      - centre(cells[cellAtPosition[position - 1]])
+    );
+    validateNumericalEquals(distance, H);
+  }
+
+  constexpr int                             First = 5;
+  constexpr int                             Last  = 13;
+  const peano4::SplitInstruction::CellRange range{
+    centre(cells[cellAtPosition[First]]),
+    centre(cells[cellAtPosition[Last]]),
+    H};
+  const peano4::SplitInstruction::CellRange
+    swappedRange{range.lastCell, range.firstCell, H};
+  for (int position = 0; position < NumberOfCells; position++) {
+    const AutomatonState& cell     = cells[cellAtPosition[position]];
+    const bool            expected = position >= First and position <= Last;
+    validateEquals(
+      Spacetree::isCellWithinRange(root, cell, range, false),
+      expected
+    );
+    validateEquals(
+      Spacetree::isCellWithinRange(invertedRoot, cell, range, false),
+      expected
+    );
+    validateEquals(
+      Spacetree::isCellWithinRange(root, cell, swappedRange, false),
+      expected
+    );
+    validateEquals(
+      Spacetree::isCellWithinRange(invertedRoot, cell, swappedRange, false),
+      expected
+    );
+  }
+
+  // A cell of level 1 which holds the first cell of the range is only partially
+  // within it
+  AutomatonState coarseCell = root;
+  for (int d = 0; d < Dimensions; d++) {
+    coarseCell.setX(d, std::floor(range.firstCell(d) * 3.0) / 3.0);
+    coarseCell.setH(d, 1.0 / 3.0);
+  }
+  coarseCell.setLevel(root.getLevel() + 1);
+  validate(not Spacetree::isCellWithinRange(root, coarseCell, range, true));
+  validate(Spacetree::isCellWithinRange(root, coarseCell, range, false));
+
+  // An upper bound for the width of the range's cells does the same
+  const peano4::SplitInstruction::CellRange
+    boundedRange{range.firstCell, range.lastCell, 0.3};
+  validate(Spacetree::isCellWithinRange(
+    root,
+    cells[cellAtPosition[Last]],
+    boundedRange,
+    false
+  ));
+  validate(not Spacetree::isCellWithinRange(
+    root,
+    cells[cellAtPosition[Last + 1]],
+    boundedRange,
+    false
+  ));
+}
+
+
 void peano4::grid::tests::SpacetreeTest::run() {
+  testMethod(testRangesAlongCurve);
   testMethod( testRestrictToCoarseGrid );
   testMethod( testGetAdjacentDomainIds );
 }

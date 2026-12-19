@@ -6,7 +6,6 @@ import matplotlib.pyplot as plt
 # Try to import plotly for HTML export
 try:
     import plotly.graph_objects as go
-    import plotly.express as px
     from plotly.subplots import make_subplots
     PLOTLY_AVAILABLE = True
 except ImportError:
@@ -369,7 +368,7 @@ def TreeVisualizer(input_tree, dimensions, filename="TreeStructure"):
                 subtree_ids = np.array(subtree_ids)
 
                 axes.append(fig.add_subplot(1, input_tree._max_level, level+1, projection='3d'))
-                scatter = axes[level].scatter(indices[:, 0], indices[:, 1], indices[:, 2], 
+                axes[level].scatter(indices[:, 0], indices[:, 1], indices[:, 2], 
                                             c=subtree_ids, cmap='tab10', s=1000/(level+1)**3, 
                                             depthshade=True, marker='s')
 
@@ -395,7 +394,7 @@ def TreeVisualizer(input_tree, dimensions, filename="TreeStructure"):
                 subtree_ids = np.array(subtree_ids)
 
                 axes.append(fig.add_subplot(1, input_tree._max_level, level+1))
-                scatter = axes[level].scatter(indices[:, 0], indices[:, 1], 
+                axes[level].scatter(indices[:, 0], indices[:, 1], 
                                             c=subtree_ids, cmap='tab10', s=5000/(level+1)**4, 
                                             marker='s')
 

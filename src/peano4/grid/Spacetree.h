@@ -538,8 +538,9 @@ class peano4::grid::Spacetree {
      * @see splitCellTopDown()
      */
     void splitOrJoinCellBottomUp(
-      GridVertex                                vertex[TwoPowerD],
-      GridVertex                                fineGridVertices[TwoPowerD]
+      const AutomatonState& fineGridState,
+      GridVertex            vertex[TwoPowerD],
+      GridVertex            fineGridVertices[TwoPowerD]
     );
 
     /**
@@ -567,8 +568,9 @@ class peano4::grid::Spacetree {
      * @see splitOrJoinCellBottomUp()
      */
     void splitCellTopDown(
-      GridVertex                                vertex[TwoPowerD],
-      GridVertex                                fineGridVertices[TwoPowerD]
+      const AutomatonState& fineGridState,
+      GridVertex            vertex[TwoPowerD],
+      GridVertex            fineGridVertices[TwoPowerD]
     );
 
     /**
@@ -763,6 +765,9 @@ class peano4::grid::Spacetree {
      * algorithmically. The logic would support a sequence of different
      * split types. However, both splits use the same helper data structures,
      * and they might be messed up with different split types are combined.
+     *
+     * The instruction can restrict the split to a range of the space-filling
+     * curve, see peano4::SplitInstruction::CellRange.
      */
     void split(int treeId, const SplitInstruction& instruction);
 
@@ -993,9 +998,73 @@ class peano4::grid::Spacetree {
     bool maySplit() const;
 
     /**
+     * Which tree shall receive this cell
+     *
+     * A split with a range (peano4::SplitInstruction::CellRange) receives the
+     * cells of its range only. Splits without a range take whatever is left
+     * over, i.e. they come second. Among the candidates, the tree with the
+     * smallest number which still is owed cells wins.
+     *
+     * @param cell          State of the cell
+     * @param isRefined     See isCellWithinRange()
      * @return Id of splitting tree or -1 if there's none.
      */
-    int getSplittingTree() const;
+    int getSplittingTree(const AutomatonState& cell, bool isRefined) const;
+
+    /**
+     * Do two points lie before or behind each other along the Peano curve
+     *
+     * We descend from the root along the tree and stop at the first level on
+     * which the cell and the point fall into different children. The order of
+     * these two children in the traversal then is the order of the two. We use
+     * the very routines which the traversal uses to pick its loop directions.
+     *
+     * The sign depends on the traversal direction of the root, i.e. it flips
+     * in an inverted sweep. Use it only to check whether a cell lies between
+     * two points, as isCellWithinRange() does.
+     *
+     * @param root        State of the root cell
+     * @param cellCentre  Centre of the cell
+     * @param point       Point to compare against
+     * @param resolution  We stop on the coarsest level whose mesh width does
+     *   not exceed this value
+     *
+     * @return -1 if the cell comes before the point, 1 if it comes behind,
+     *   and 0 if both fall into the same cell of the finest level which we
+     *   study.
+     */
+    static int compareAlongCurve(
+      const AutomatonState&                        root,
+      const tarch::la::Vector<Dimensions, double>& cellCentre,
+      const tarch::la::Vector<Dimensions, double>& point,
+      double                                       resolution
+    );
+
+    /**
+     * Is a cell part of the range of a split
+     *
+     * The cell is within the range if it is not before both ends and not
+     * behind both ends of the range. Ordering the ends is not required, and it
+     * would not help: firstCell and lastCell are inverted in every other
+     * traversal.
+     *
+     * A cell which is coarser than the range's cells and contains one of the
+     * ends is only partially within the range. If it is refined, we reject it,
+     * so its children are studied one by one (top-down splits). If it is
+     * unrefined, we accept it, as it cannot be subdivided: The mesh then is
+     * coarser than the plan in this cell.
+     */
+    static bool isCellWithinRange(
+      const AutomatonState&                      root,
+      const AutomatonState&                      cell,
+      const peano4::SplitInstruction::CellRange& range,
+      bool                                       isRefined
+    );
+
+    /**
+     * @return Instruction of a triggered split
+     */
+    const peano4::SplitInstruction& getSplitInstruction(int treeId) const;
 
     /**
      * Reduce splitting counter

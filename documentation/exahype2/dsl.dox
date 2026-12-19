@@ -124,4 +124,30 @@ them has one variable. In this case the datablock with one variable will act as 
 contained duplicates of this variable to match the number of variables in the other 
 DataBlock.
 
+# Configuration
+There are a few main options that can be set to configure a numerical scheme generator.
+The simplest are the target, which specifies the architecture to run on, stateless, and output
+language. There are also the memory layout and optional MLIR passes.
+
+## MemoryLayout
+A 2D array can either be represented as a nested array, where a 1D array of pointers is used, or
+as a flattened array, where a 1D array of doubles is used.
+The options are:
+- AllNested: QIn and QOut in CellData, along with all created 2D arrays within a kernel, are nested
+- CellDataNestedTemporariesFlattened: QIn and QOut are nested, created 2D arrays are flattened
+- CellDataFlattenedTemporariesNested: QIn and QOut are flattened, which requires additional transfers before
+the kernel is ran, and created 2D arrays are nested
+- AllFlattened: QIn and QOut, and all created 2D arrays, are flattened.
+
+When the temporaries are flattened this reduces the number of allocations, and is pretty universally beneficial.
+
+## Optional MLIR passes
+Most of our passes require xdslhype to be installed (see \ref documentation_toolchains_llvm).
+To enable them, add them to the list of passes when setting the numerical scheme generator's configuration.
+These passes are only used if the output language is set to MLIR.
+
+Some passes have additional considerations:
+- FuseMemRefAllocations requires the memory layout to have flattened temporaries.
+- Inline requires IncludeMLIRFunctions to be DOMPTARGET_ENABLE_DEBUG
+- ReuseMemRefAllocations requires the maximum size of a memref to be specified
 */

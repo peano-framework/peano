@@ -1,7 +1,7 @@
 #!/bin/bash -l
 # Number-of-trees study of the single black hole on gi001.
 #
-# Which number of trees works best for the hardcoded load balancing with the
+# Which number of trees works best for the offline load balancing with the
 # equidistant decomposition, i.e. the splitting which SpreadOut aims for? For
 # each scheme, AMR level and number of trees, the script generates, builds and
 # runs single-black-hole.py for only a few time steps, and appends one row to
@@ -33,7 +33,7 @@
 # shrinks by 3 per AMR level (a guess for AMR levels: check the "sweeps" column
 # of the first row and adapt END_TIME if it is far from 10).
 #
-# The hardcoded load balancing splits while the code time steps. The first
+# The offline load balancing splits while the code time steps. The first
 # sweeps are hence far more expensive than the last ones. The CSV therefore
 # holds the times of all sweeps, their sum, the best one, and the last one.
 #
@@ -98,7 +98,7 @@ fi
 
 for N in "${TREES[@]}"; do
   if [ "$N" -lt 2 ]; then
-    echo "The hardcoded load balancing needs at least 2 trees; skipping $N" >&2
+    echo "The offline load balancing needs at least 2 trees; skipping $N" >&2
     continue
   fi
   DIR=$WORK/$SCHEME/amr-$AMR/trees-$N
@@ -111,7 +111,7 @@ for N in "${TREES[@]}"; do
       --patch-size 6 --amr-levels "$AMR" --amr-radius "$AMR_RADIUS" \
       --end-time "$END_TIME" --plot-interval 0 --checkpoint-interval 0 \
       --compiler producer-consumer-fusion \
-      --load-balancing hardcoded --decomposition equidistant --trees "$N" \
+      --load-balancing offline --decomposition equidistant --trees "$N" \
       --verbosity text --output-directory "$DIR" --peano-directory "$PEANO_SRC" \
       2>&1 | { head -c 100M >"$DIR/generate.log"; cat >/dev/null; }
     if [ ! -x "$DIR/single-black-hole" ]; then

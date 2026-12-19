@@ -52,13 +52,12 @@ are optional, i.e. you pick what you need. All steps live in `src/toolbox/loadba
 | Input | `input.GridPatchFileReader.GridPatchFileReader()`, `GridPatchIndexFileReader()` | Reads the mesh (and the current decomposition, one patch file per tree) from the patch files of a run. | @ref offline_lb_input |
 | Input | `input.CustomGridGenerator.CustomGridGenerator()` | Reads a tree from a YAML file which `strategies.SplitTrees.generate_tree_yaml()` has written. | @ref offline_lb_input |
 | Sizes | `strategies.Decomposition.equidistant_splitting()` | Every tree gets the same number of leaves (up to one). | @ref offline_lb_sizes |
-| Sizes | *`strategies.Decomposition.quantised_splitting()`* | Pass 1 of ADR 0003: chunks of @f$ m \cdot 3^{kd} @f$ leaves, i.e. complete subtrees, within a tolerance of the optimum. | @ref offline_lb_sizes |
-| Leaves | `strategies.SplitTrees.split_tree()` with `traversal` | Hands the leaves out to the trees in the order of the chosen traversal: `sfc`, `bfs`, `bfs_finest_first` or `dfs`. | @ref offline_lb_leaves |
-| Hierarchy | *`split_tree(..., enable_optimize_hierarchy=True)`* | Lifts mixed parents to their dominant tree to lower the number of splits. Predates the passes below. | -- |
-| Roots | *`split_tree(..., bottom_up_propagation=True)`*, `strategies.BottomUpPropagation.bottom_up_propagation()` | Pass 2: hands inner cells to the tree of their leaves. Trees fork as early as the mesh allows. | @ref offline_lb_bottom_up |
-| Topology | *`split_tree(..., multiscale_tree_topology=True)`*, `strategies.MultiscaleTreeTopology.multiscale_tree_topology()` | Pass 3: trees which share a coarse cell form a chain. A head forks the cell and splits again. Only on top of pass 2. | @ref offline_lb_multiscale |
-| Numbering | `strategies.SplitPlan.renumber_in_issue_order()` | Runs automatically after pass 2 or 3: tree n is the tree of the nth split. | @ref offline_lb_renumber |
-| Plan | `strategies.SplitPlan.extract_split_plan()` | The list of splits (parent, target, level, number of cells) of the early forks. | @ref offline_lb_plan |
+| Sizes | *`strategies.Decomposition.multiscale_quantised_splitting()`* | Equidistant cuts move to the edges of coarse cells, the coarsest level first, within a tolerance of the optimum, such that fewer trees share a cell (ADR 0007). | @ref offline_lb_sizes |
+| Leaves | `strategies.SplitTrees.split_tree()` | Hands the leaves out to the trees depth-first along Peano's space-filling curve. | @ref offline_lb_leaves |
+| Roots | `split_tree()`, `strategies.BottomUpPropagation.bottom_up_propagation()` | Pass 2, always on (ADR 0005): hands inner cells to the tree of their leaves. Trees fork as early as the mesh allows. | @ref offline_lb_bottom_up |
+| Topology | *`split_tree(..., multiscale_tree_topology=MultiscaleTreeTopology.Mode.On)`*, `strategies.MultiscaleTreeTopology.multiscale_tree_topology()` | Pass 3: trees which share a coarse cell form a chain. A head forks the cell and splits again. Mixed cells without tree 0 give one of their trees as parent to the others, unless a tree would end up with two parents (`adopt_mixed_cells()`). | @ref offline_lb_multiscale |
+| Numbering | `strategies.SplitPlan.renumber_in_issue_order()` | Runs inside `split_tree()`: tree n is the tree of the nth split. | @ref offline_lb_renumber |
+| Plan | `strategies.SplitPlan.extract_split_plan()` | The list of splits (parent, target, level, number of cells) of the forks. | @ref offline_lb_plan |
 | Output | `output.Hardcoded.create_constructor_initialisation_string()`, `assign_trees_to_ranks_round_Robin()` | Writes the arguments of the C++ class `Hardcoded` as a string, and draws the decomposition if the logger asks for it. | @ref offline_lb_plan, @ref offline_lb_logger |
 | Inspection | `visualize.TreeVisualizer.TreeVisualizer()`, `visualize.DecompositionVisualizer.plot_decomposition()` | Pictures of a tree or of its decomposition. | @ref offline_lb_tree_visualiser |
 | Postprocessing | `postprocessing.plot_load_distribution` | Compares the plan with what the run realises. | @ref offline_lb_postprocessing |
@@ -80,10 +79,8 @@ import toolbox.loadbalancing.api.output.Hardcoded as Hardcoded
 tree = RegularGridGenerator.RegularGridGenerator(
   max_level=4, dimensions=2, domain_offset=[0.0, 0.0], domain_size=[1.0, 1.0]
 )
-decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12, dimension=2)
-SplitTrees.split_tree(
-  tree, decomposition=decomposition, traversal="sfc", bottom_up_propagation=True
-)
+decomposition = Decomposition.multiscale_quantised_splitting(tree, number_of_subtrees=12)
+SplitTrees.split_tree(tree, decomposition=decomposition)
 destination_ranks = Hardcoded.assign_trees_to_ranks_round_Robin(
   number_of_subtrees=tree.number_of_subtrees, max_ranks=1
 )
@@ -123,34 +120,89 @@ Right: the first mesh after a round trip through a YAML file.
 `Decomposition.equidistant_splitting()` returns the number of leaves per tree. The first trees get the remainder.
 It is the baseline.
 
-`Decomposition.quantised_splitting()` is pass 1 of the quantised decomposition (ADR 0003): The chunks are
-multiples @f$ m \cdot 3^{kd} @f$ of complete subtrees, as coarse as the tolerance `maximum_imbalance` (default 0.1) allows.
-Each chunk then starts at the boundary of a cell of a coarser level, i.e. the later passes can hand cells over instead of
-single leaves. Without admissible chunks, e.g. with a tolerance of zero, the result is the equidistant one.
+`Decomposition.multiscale_quantised_splitting()` is pass 1 of the offline decomposition. It works on the cells of the
+spacetree and hence on adaptive meshes, too (ADR 0007). It starts with the equidistant cuts. Each leaf is marked with its tree, and each cell carries the
+markers of its children. It then runs through the levels top down: in a cell with two or more markers, the cuts
+inside the cell move onto its edges if this leaves fewer markers and all chunks next to the moved cuts stay within
+`maximum_imbalance` of the optimum. A cell can lose at most the tree in front of its first cut and the tree behind
+its last one.
 
 @image html offline-lb-sizes.png
 
-The equidistant chunks are within one leaf of the optimum. The quantised ones deviate by a few percent but stay
-on cell boundaries. Whether this pays off depends on what follows: on its own, pass 1 changes little
-(ADR 0003, results).
+The equidistant chunks are within one leaf of the optimum. The multiscale quantised ones deviate by up to the tolerance `maximum_imbalance`. ADR 0007 lists how many cells
+the trees share with and without the pass; its effect on the runtime has not been measured.
 
 
 @anchor offline_lb_leaves
 ## Distribution of the leaves
 
-`split_tree()` colours the leaves of tree 0 in the order of its `traversal` and cuts the sequence
-into the chunks of the decomposition. Leaves along periodic boundaries stay on tree 0 if you pass `periodic_BC`,
-as Peano never hands such cells over.
-
-- `sfc`: along Peano's space-filling curve. Tree j>0 gets the jth chunk, tree 0 keeps the tail. The chunks end between the cells of the finest
-  complete level. This is the traversal which the passes below need.
-- `bfs`, `bfs_finest_first`: level by level (the latter from the finest level), in curve order within a level.
-- `dfs`: depth-first along the curve.
+`split_tree()` colours the leaves of tree 0 depth-first along Peano's space-filling curve, which is the only traversal
+order, and cuts the sequence into the chunks of the decomposition: Tree j>0 gets the jth chunk, and tree 0 keeps the tail.
+This is the order in which Peano forks the trees. The chunks end between the cells of the finest complete level.
+Leaves along periodic boundaries stay on tree 0 if you pass `periodic_BC`, as Peano never hands such cells over.
 
 @image html offline-lb-leaf-distribution.png
 
-On this mesh, `bfs` and `bfs_finest_first` coincide: the leaves of the coarse levels are the ones which stay with the
-last tree. Only `sfc` yields chunks which are connected along the curve and are not mixed up with the refined region.
+
+@anchor offline_lb_neighbour_balancing
+## Neighbour balancing
+
+None of the decompositions asks for post-smoothing, i.e. equidistant and multiscale quantised
+cuts are never moved. Only if you hand over a
+`Decomposition.ChunkSizes` with `balance_neighbours=True`,
+`split_tree()` moves the cuts between the chunks after it has laid them out along the curve (ADR 0006).
+A move picks a donor and a receiver tree and shifts all cuts between them by about the same number of cells,
+each to a boundary between two cells, i.e. the trees in between pass cells through. A move is accepted if the tree sizes, sorted from the largest to the
+smallest one, become lexicographically smaller and the smallest tree does not shrink. Each accepted move
+makes this sequence strictly smaller, i.e. the algorithm terminates.
+
+A cut which sits on a resolution transition never moves: the leaves left and right of it have different
+levels, and so have most leaves of the two trees which meet there. A few coarse cells within a refined region
+hence are no transition. These
+cuts split the trees into chains along the curve. The balancing only works within the chains which host a
+largest or a smallest tree, and repeats until no cut moves anymore. If no cut sits on a transition, all trees
+form one chain.
+
+@dot
+digraph chains {
+  rankdir=LR;
+  node [shape=box];
+  edge [arrowhead=none];
+  subgraph cluster_a { label="chain A: hosts max or min, balanced"; t1 [label="tree 1"]; t2 [label="tree 2"]; }
+  subgraph cluster_b { label="chain B: left as it is"; t3 [label="tree 3"]; t4 [label="tree 4"]; }
+  subgraph cluster_c { label="chain C: hosts max or min, balanced"; t5 [label="tree 5"]; t0 [label="tree 0"]; }
+  t1 -> t2 [label="cut moves"];
+  t2 -> t3 [label="transition: fixed", style=bold];
+  t3 -> t4;
+  t4 -> t5 [label="transition: fixed", style=bold];
+  t5 -> t0 [label="cut moves"];
+}
+@enddot
+
+@image html offline-lb-neighbour-balancing-move.png
+
+@image html offline-lb-neighbour-balancing-effect.png
+
+The pictures show the single black hole with one level of adaptive refinement, eight trees and the
+multiscale quantised decomposition with post-smoothing switched on. Whether the better balance pays off in the runtime has not been measured.
+
+The parameter `multiscale_tree_topology` of `split_tree()` is a
+`MultiscaleTreeTopology.Mode`: `Off` (default), `On` or `OnWithPostSmoothing`.
+
+Unless it is `Off`, a second pass follows
+(NeighbourBalancing.align_with_coarse_cells()). A cut within a coarse cell leaves this cell to tree 0,
+as two trees hold leaves in it. The pass moves such a cut to an edge of the cell if no tree becomes bigger
+than the biggest one or smaller than the smallest one, coarsest cells first. It can make the sizes of two
+neighbouring trees less equal.
+
+With `OnWithPostSmoothing`, a last pass runs once the tree topology is known
+(NeighbourBalancing.balance_extreme_chunks_with_relatives()). It takes the first largest
+and the first smallest tree along the curve. The largest one gives leaves to its left and
+right neighbour, the smallest one takes leaves from its left and right neighbour, i.e.
+there are at most four moves. A neighbour has to be a sibling, the parent or a child in
+the tree topology. Each move is tried once, with half of the size difference, and has to
+improve the sizes, must not change the tree topology and must not add curve order
+violations. The cuts which the previous passes keep fixed can move in this pass.
 
 
 @anchor offline_lb_bottom_up
@@ -158,8 +210,9 @@ last tree. Only `sfc` yields chunks which are connected along the curve and are 
 
 After the distribution, only the leaves have a colour. All inner cells belong to tree 0, i.e. a tree can only
 fork once the mesh is complete and its leaves exist. `bottom_up_propagation()` (pass 2) hands a cell
-to a tree if all its children belong to it, level by level from the finest. A tree of @f$ m \cdot 3^{kd} @f$ leaves
-then has m root cells k levels above its leaves. With `early_forks`, Hardcoded issues the split as soon
+to a tree if all its children belong to it, level by level from the finest. `split_tree()` always runs it, as the splits
+have to obey the rule of ADR 0005: a split fires once the root cells of its tree exist. A tree of @f$ m \cdot 3^{kd} @f$ leaves
+then has m root cells k levels above its leaves. Hardcoded issues the split as soon
 as the mesh has reached the level of these roots. This is the pass that matters on adaptive meshes: in the
 single black hole with AMR, the first tree realises 3.4 times the optimum without it, and 1.06 with it (ADR 0003).
 
@@ -175,8 +228,7 @@ carry the colour of the trees below. Cells where a chunk starts or ends remain w
 Pass 3 searches for coarse cells whose leaves all belong to trees which hold no leaf elsewhere (and none of them tree 0).
 These trees form a chain: the head forks the whole cell, unfolds, and then hands the cells of the
 others over. The tree topology gets depth, tree 0 has fewer children, and the forks of the head happen on the
-mesh below the cell, not on the whole mesh. The pass needs pass 2 and is no partitioning strategy of its own:
-`multiscale_tree_topology=True` always includes the propagation.
+mesh below the cell, not on the whole mesh. The pass builds on the bottom-up propagation and is no partitioning strategy of its own.
 
 @image html offline-lb-multiscale.png
 
@@ -190,9 +242,9 @@ the mesh below the head. This is open (ADR 0003, open points).
 @anchor offline_lb_renumber
 ## Renumbering
 
-Peano gives the nth split the nth tree. Plans which fork on different levels, or which have a tree topology, issue the splits in another order
-than the numbers of the colouring. `renumber_in_issue_order()` therefore renames the trees. It runs inside `split_tree()` after
-pass 2 or 3. You only call it yourself if you assemble the passes by hand.
+Peano gives the nth split the nth tree. The splits are issued coarse levels first, which is another order than the numbers of the
+colouring. `renumber_in_issue_order()` therefore renames the trees. It runs inside `split_tree()`. You only call it yourself if you
+assemble the passes by hand.
 
 @image html offline-lb-renumber.png
 
@@ -203,16 +255,14 @@ The same decomposition before and after the renumbering. The colours follow the 
 ## The plan and the output
 
 `extract_split_plan()` reads the splits from the colouring: each root cell whose parent belongs to another tree is a gate. Per split,
-the plan holds the parent tree, the new tree, the level of the roots and the number of cells.
+the plan holds the parent trees (one in a tree topology, see `is_tree_topology()`), the new tree, the level of the roots and the number of cells.
 `create_constructor_initialisation_string()` turns it into the arguments of `Hardcoded`: the parent trees, the number of cells per split,
-the destination ranks, the split mode (`BottomUp` for exact counts, `AggressiveTopDown` for the top-most candidate) and the maximum mesh width of each split. With `early_forks=False`, all splits
-wait for the finest mesh width of the plan (extraction of the leaf splits, `extract_split_instructions()`).
+the destination ranks, the split mode (`BottomUp` for exact counts, `AggressiveTopDown` for the top-most candidate) and the maximum mesh width of each split.
 `assign_trees_to_ranks_round_Robin()` provides the destination ranks, as Peano hands out the trees round robin.
 
 @image html offline-lb-split-plan.png
 
-The mesh width, i.e. how fine the mesh has to be before the kth split fires. Left: all trees wait for the finest level of the
-plan. Right: the trees wait only for the level of their root cells and fork much earlier.
+The mesh width, i.e. how fine the mesh has to be before the kth split fires: each tree waits only for the level of its root cells.
 
 
 @anchor offline_lb_tree_visualiser
@@ -252,38 +302,29 @@ The routine then writes `<name of the tree>-decomposition.png` and a PDF (or the
 set the matplotlib backend to Agg (`MPLBACKEND=Agg`); the files are still written.
 The logger needs to be configured before the first call.
 
-`split_tree()` runs all passes in one go. To see an intermediate step, run the pipeline several times on a fresh copy of the
-mesh, each time with more passes enabled, and let the output routine draw each outcome:
+`split_tree()` runs all passes in one go:
 
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-for name, propagate in [("leaves-only", False), ("bottom-up", True)]:
-  tree = RegularGridGenerator.RegularGridGenerator(max_level=4, dimensions=2, domain_offset=[0.0, 0.0], domain_size=[1.0, 1.0])
-  decomposition = Decomposition.quantised_splitting(tree, number_of_subtrees=12, dimension=2)
-  SplitTrees.split_tree(tree, decomposition=decomposition, traversal="sfc", bottom_up_propagation=propagate)
-  Hardcoded.create_constructor_initialisation_string(
-    tree, list(range(1, 12)), visualisation_file=name + ".png"
-  )
+tree = RegularGridGenerator.RegularGridGenerator(max_level=4, dimensions=2, domain_offset=[0.0, 0.0], domain_size=[1.0, 1.0])
+decomposition = Decomposition.multiscale_quantised_splitting(tree, number_of_subtrees=12)
+SplitTrees.split_tree(tree, decomposition=decomposition)
+Hardcoded.create_constructor_initialisation_string(
+  tree, list(range(1, 12)), visualisation_file="decomposition.png"
+)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Add `multiscale_tree_topology=True` for the next step. The pictures below are the ones that the routine has
-written for an adaptive mesh with 12 trees, once after the leaves have been handed out only
-(`bottom_up_propagation=False`) and once after the propagation:
+The picture below is the one that the routine has written for an adaptive mesh with 12 trees. The edge labels of the topology
+count the cells which a split hands over, and each split fires as soon as the mesh has reached the level of its roots.
 
-@image html offline-lb-logger-leaves-only.png
 @image html offline-lb-logger-bottom-up.png
 
-The leaf decomposition is the same in both pictures. What the propagation changes is the plan: without it, the edge labels
-of the topology count the leaves a split hands over (144, 153, ...), the split mode is `mixed`, and all splits wait for the finest mesh. With it, the
-labels count root cells (4, 1, 9, ...), all splits are `BottomUp`, and each fires as soon as the mesh has reached the level of its roots.
-
-To look at a single pass, you can also call `bottom_up_propagation()` and the others yourself on a tree after
-`split_tree()` and pass the tree to `DecompositionVisualizer.plot_decomposition()`, which is what the
+To look at an intermediate result, call the steps yourself (`LeavesAlongSFC.distribute_leaves_along_sfc()`,
+`bottom_up_propagation()`, ...) and pass the tree to `DecompositionVisualizer.plot_decomposition()`, which is what the
 logger calls.
 
 
 # Pitfalls
 
-- The passes after the distribution of the leaves need `traversal="sfc"`. The plan then matches what Peano hands out.
 - Hardcoded needs the domain: wrong `domain_size` yields wrong mesh widths and splits which fire too early or never.
 - The run realises the plan only if the mesh of the run equals the mesh of the script. Read the mesh from a run with the
   same refinement criterion, and check with the postprocessing.

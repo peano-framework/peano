@@ -3,6 +3,11 @@
 Status: proposed (implemented 2026-12-06; the study of the real runs is in "Results")
 Date: 2026-12-06
 
+**Revised 2026-12-12: `quantised_splitting()` has been removed**, as only the equidistant and the multiscale
+quantised decomposition (ADR 0007) are kept. `multiscale_quantised_splitting()` takes its place as pass 1. Passes 2
+and 3 remain. The text below on the quantised sizes, including the results for the strategies with "quantised" in
+their name, records the former state.
+
 ## Context
 
 `Decomposition.quantised_splitting()` hands out chunks of `m * 3^(k d)` leaf cells, i.e. complete
@@ -21,19 +26,23 @@ Three passes which are composed on demand. A later pass does not need the earlie
 ### Pass 1: quantised sizes (`Decomposition.quantised_splitting()`)
 
 Input: the number of leaves `N`, the number of trees `n`, the dimension `d`, and a tolerance `tol`
-(`maximum_imbalance`, default 0.1). Output: chunk sizes.
+(`maximum_imbalance`). Output: chunk sizes. Revised on 2026-12-12.
 
-- The optimum is `N/n`. A chunk size `s` is admissible if `(1-tol) N/n <= s <= (1+tol) N/n`.
-- `k_max` is the largest `k` such that `3^(k d)` is not larger than the upper bound of the window.
-- For `k = k_max, k_max-1, ..., 1` (granularity `g = 3^(k d)`), we hand out as many chunks as possible which
-  are a multiple of `g`: the multiple of `g` closest to the mean of the remaining cells over the remaining
-  trees, as long as it is admissible, and as long as the mean of the rest stays admissible. If no such chunk
-  exists, we continue with `k-1`.
-- The finest granularity (`k = 0`) distributes the rest equidistantly.
-- The chunks come out coarse first. Each chunk therefore starts at a multiple of its own granularity, i.e.
-  along the space-filling curve of a regular mesh, a chunk of `m 3^(k d)` cells consists of `m` complete
-  cells of a coarser level.
-- Without admissible chunks (e.g. `tol = 0`), the outcome is the equidistant decomposition.
+- Start with the equidistant cuts along the space-filling curve, i.e. chunks of `N/n` leaves.
+- Take the smallest `k` with `N/n <= 3^(k d)`.
+- Run through the cuts along the curve. Move each cut onto a multiple of `3^(k d)` if both chunks next to it
+  then stay within `(1 +- tol) N/n`; of these multiples, take the closest one. A moved cut stays for good:
+  neither later `k`, the post-smoothing nor the alignment with coarse cells move it.
+- Decrement `k` and repeat for the remaining cuts, down to `k=1`.
+- Without any admissible multiple (e.g. `tol = 0`), the outcome is the equidistant decomposition.
+- The routine counts leaves. On a regular mesh, a multiple of `3^(k d)` is a face of a cell `k` levels above the
+  leaves. Behind a refined region of an adaptive mesh, it is not: single black hole AMR 1 with 8 trees has a cut
+  at 9477 = 13 x 729 (start of the centre cube), but none at its end (17356).
+
+Before the revision, the pass handed out as many chunks of multiples of `3^(k d)` as possible, coarsest first,
+and the rest equidistantly. It quantised the chunk sizes rather than the positions of the cuts, and it gave
+tree 0 the first chunk although tree 0 sits at the end of the curve. The measurements below are those of this
+former version.
 
 ### Pass 2: bottom-up propagation (`BottomUpPropagation.bottom_up_propagation()`)
 
@@ -76,7 +85,8 @@ unfolds and splits again, handing out the cells of the others once the mesh is t
 
 ### Composition
 
-`split_tree(..., bottom_up_propagation=False, multiscale_tree_topology=False)` runs the passes in this order after
+`split_tree(..., bottom_up_propagation=False, multiscale_tree_topology=False)` (today a
+`MultiscaleTreeTopology.Mode`, see ADR 0006) runs the passes in this order after
 the leaves have been distributed. Pass 1 is the `decomposition` argument. All defaults reproduce the
 behaviour before this ADR.
 
@@ -166,6 +176,31 @@ which the run realises (`max/opt`) are those of the plan (`inspect-decomposition
 - The setup is 2.5 to 4.5 times faster than with equidistant chunks that fork at the finest level. The time step
   sweep does not change (three repetitions at 12 trees: 2.04 to 2.12 against 1.96 to 2.09 seconds). Single
   repetitions of the step time jump between two levels on the laptop and say nothing.
+
+## Addendum 2026-12-11: mixed cells without tree 0 get a head
+
+Chains need trees which lie entirely within a cell. On an adaptive mesh, trees spill out of the coarse
+cells, and a cell with the leaves of two trees (e.g. 4 and 5 in the single black hole with AMR 1, eight trees)
+stays with tree 0, which then forks both. `MultiscaleTreeTopology.adopt_mixed_cells()`, run after the chains,
+goes from the finest to the coarsest level. In each cell which still has colour 0 and holds leaves of at least
+two trees but not of tree 0, the tree with most leaves in the cell (smaller number on a tie) becomes its head, and the
+other trees fork from it. A cell with leaves of tree 0 stays: tree 0 is the parent already.
+
+- The trees have to form a tree: a head is vetoed if, with its colour in the cell, one tree has roots below two
+  different trees or becomes its own ancestor. The next tree of the cell is tried; if all are vetoed, the cell stays with
+  tree 0. The check is `SplitPlan.is_tree_topology()` on the split plan of the proposed colouring, which lists all
+  parents of a tree (`Split.parents`). A first version only rejected cycles. A tree with cells inside and outside of an adopted cell then got two
+  parents, which `extract_split_plan()` (then only the parent of the coarsest roots, before 2026-12-11 of the finest ones) hid from
+  the plan and from the picture (2026-12-12).
+- The check is per cell, from fine to coarse. It can veto adoptions which would only be valid together and do not share
+  an ancestor candidate.
+- The head of an adopted coarse cell forks on that level, before its siblings which fork on finer levels. If its cells lie
+  later along the curve than theirs, `SplitPlan.curve_order_violations()` reports the plan: the offline plan is then right
+  in the number of cells, but not in their position. Single black hole AMR 1 (8 trees) is such a case. A first version
+  dropped adoptions which cause this, and with it the topology below; it was removed. Open.
+- Single black hole AMR 1, 8 trees, multiscale quantised: the central cell of level 0 is vetoed, as trees 4 and 6 of
+  the picture have cells outside of it too. The pass is on by default and off with
+  `multiscale_tree_topology(adopt_cells=False)`.
 
 ## Open
 
