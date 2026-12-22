@@ -23,7 +23,7 @@ The schemes move from the first to the second one by one. On 2026-12-05:
 | `fv.InitialConditionsKernel`, `rkfd4.InitialConditionsKernel` | dslhype2 |
 | `fv.RusanovWithOptimisticExplicitEuler` | dslhype |
 | `rungekutta.LinearCombination` | dslhype |
-| tutorial `tutorials/exahype2/31_euler-with-gpus.ipynb` (`Target` only) | dslhype |
+| tutorial `tutorials/exahype2/31_exahype-with-gpus.ipynb` (`Target` only) | dslhype |
 
 Nothing recorded which of the two is current. The names suggest that dslhype2 is a
 variant next to dslhype, and the users of dslhype2 import it as

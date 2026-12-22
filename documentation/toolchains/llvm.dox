@@ -1,12 +1,33 @@
 /**
 
- @page documentation_toolchains_llvm Native LLVM
+ @page documentation_toolchains_llvm Native LLVM and MLIR support for all compilers
+
+ @tableofcontents
 
 <div style="background-color: #cfc ; padding: 10px; border: 1px solid green;"> 
 You will find examples how this toolchain is used on particular machines on the page @ref page_machines.
 </div>
 
-### General Compiler Flag Remarks
+
+# Overview
+
+This page has two parts that you can read independently:
+
+| You want to ...                                              | Go to |
+| ------------------------------------------------------------ | ----- |
+| compile Peano with Clang, possibly offloading to a GPU        | @ref llvm_flags "General compiler flags" and @ref llvm_openmp "OpenMP offloading" |
+| run kernels through MLIR (DSLHyPE with xDSL) with *any* compiler | @ref llvm_mlir "MLIR support" and @ref llvm_build "Building LLVM with MLIR" |
+
+MLIR is not tied to Clang. The LLVM tools (`mlir-opt`, `mlir-translate`, `llc`) turn the MLIR kernels into LLVM-IR,
+and from there you can continue with the compiler of your choice, including Intel's icpx or NVIDIA's compilers.
+The page @ref page_third-party_xdsl "xDSL" describes the workflow in detail:
+
+@image html documentation/third-party/xDSL-workflow.png
+
+All the MLIR parts below are optional. Peano runs without them.
+
+
+# General compiler flags {#llvm_flags}
 
 Should you use ```-ffast-math``` this leads to inaccuracies in some applications,
 such as ccz4. If this flag is desired, also use ```-frounding-math``` to avoid rounding
@@ -14,7 +35,9 @@ errors.
 Clang enables fused multiply add operations via ```-ffp-contract=on``` instead of ```-fma```.
 
 
-### OpenMP
+# OpenMP offloading with Clang {#llvm_openmp}
+
+## Plain Clang for NVIDIA GPUs
 
 For NVIDIA GPUs:
 
@@ -26,26 +49,100 @@ CC=clang CXX=clang++ ./configure --with-multithreading=omp --with-gpu=omp CXXFLA
 where XX has to be replaced by the actual compute capability of the device.
 
 Note: We set the C++ compiler standard to 17. This is due to an issue with LLVM Clang itself. See https://github.com/llvm/llvm-project/issues/61327.
+This is not necessary with the Clang 20 setup below, which we have run with `-std=c++23`.
 
-### Setting up MLIR
+## Clang 20 from the Linux distribution (NVIDIA GPUs)
+
+You do not have to build LLVM yourself to offload to an NVIDIA GPU: the packages of a recent
+distribution are sufficient. We have run the Euler tutorial @ref tutorials_exahype2_hpc_gpus on an
+RTX 2060 (compute capability 7.5) on Ubuntu 24.04 with the packages `clang-20` and `libomp-20-dev`
+(LLVM 20.1.2). The setup differs from the one above in the following points:
+
+- **Use the packages of one LLVM version only.** The `clang` in `/usr/bin` can be an older
+  version. Put `/usr/lib/llvm-20/bin` first into your `PATH`. Clang 18 of the same distribution
+  cannot offload at all, as it lacks `clang-offload-packager` ("Executable clang-offload-packager
+  doesn't exist").
+- **`libomp-20-dev` provides the device runtime** (`libomptarget-nvptx.bc`, `libomptarget.so`,
+  `libomptarget.devicertl.a`). Without it, clang stops with "no library 'libomptarget-nvptx.bc'
+  found in the default clang lib directory". The files are installed into `/usr/lib/llvm-20/lib`, but
+  clang does not look there: add the directory to `LIBRARY_PATH` for the build, and to
+  `LD_LIBRARY_PATH` for the build and each run (`libomptarget.so` is loaded at run time).
+- **A CUDA toolkit is required** which provides `libdevice`, `ptxas` and `nvlink`, i.e. a toolkit
+  and not only the driver. Pass it with `--cuda-path`. Any NVIDIA HPC SDK will do, and the toolkit
+  may be much older than the driver: CUDA 11.6 of an HPC SDK 22.3 ran on a driver which reports CUDA 13.0.
+- Use `--offload-arch=sm_XX` instead of `-march=sm_XX` and `-Xopenmp-target`.
+
+~~~~~~~~~~~~~~~~~~~~~~~~~
+export PATH=/usr/lib/llvm-20/bin:$PATH
+export LIBRARY_PATH=/usr/lib/llvm-20/lib:$LIBRARY_PATH
+export LD_LIBRARY_PATH=/usr/lib/llvm-20/lib:$LD_LIBRARY_PATH
+export OFFLOAD="-fopenmp -fopenmp-targets=nvptx64-nvidia-cuda --offload-arch=sm_75 --cuda-path=/path/to/cuda"
+CC=clang CXX=clang++ ./configure --enable-exahype --enable-loadbalancing --enable-blockstructured \
+  --with-multithreading=omp --with-gpu=omp \
+  CXXFLAGS="-std=c++23 -O3 -Wno-attributes -Wno-unknown-attributes $OFFLOAD" CFLAGS="-O3 $OFFLOAD" LDFLAGS="$OFFLOAD"
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The generated Makefiles inherit these flags from configure, i.e. the generated executable needs the
+same `LIBRARY_PATH` and `LD_LIBRARY_PATH`.
+
+To check that the kernels really run on the GPU rather than silently fall back to the host,
+run the code with `LIBOMPTARGET_INFO=-1` and look for lines
+~~~~~~~~~~~~~~~~~~~~~~~~~
+"PluginInterface" device 0 info: Launching kernel __omp_offloading_..._timeStepWithRusanovStateless...
+~~~~~~~~~~~~~~~~~~~~~~~~~
+(`nvidia-smi` shows the executable with some GPU memory, too). The trace is huge, so pipe it through `grep`.
+We have not tried `--with-gpu-vendor` and `--with-gpu-arch` of the configure script (see below) with this setup.
+
+Known dead ends on the same machine: The NVIDIA HPC SDK 22.3 (`nvc++ -mp=gpu`) offloads small
+programs, but cannot compile Peano (it stops at `std::ranges::views::cartesian_product` and
+in the OpenMP tasking backend). Its compiler driver also refuses to pick a toolkit for a driver
+newer than its toolkits unless you pass `-gpu=cuda11.6`.
+
+# MLIR support {#llvm_mlir}
+
+All features requiring @ref page_third-party_xdsl "xDSL" implicitly assume that your LLVM version supports MLIR.
+The flow chart tells you which of the following sections you need:
+
+@image html documentation/toolchains/llvm-mlir-setup.png
+
+The picture is generated by `documentation/toolchains/llvm-mlir-setup.py`.
+
+## Configuring GPU offloading with MLIR
 
 When using GPU offloading with MLIR we require that the GPU vendor and architecture is set more explicitly when configuring Peano.
-This is done with --with-gpu-vendor=amd|nvidia and --with-gpu-architecture=gfxXXX|sm_XX.
-With these options set you do not need to the relevant flags in CXXFLAGS and LDFLAGS.
+This is done with --with-gpu-vendor=amd|nvidia and --with-gpu-arch=gfxXXX|sm_XX.
+With these options set you do not need to set the relevant flags in CXXFLAGS and LDFLAGS.
 
-We also require xdsl and xdslhype to use our optional passes. xdsl can be installed like
-most python libraries
-~~~~~~~~~~~~~~~~~~~~~~~~~~
-pip install xdsl
-~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-xdslhype must first be cloned from GitHub, before installing similarly.
-~~~~~~~~~~~~~~~~~~~~~~~~~~
-git clone https://github.com/xdslproject/xdslhype.git
-pip install xdslhype/
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+## MLIR from the Linux distribution
 
-### Building MLIR
+Check first what you have. The Makefiles which ExaHyPE generates for MLIR kernels call all of
+~~~~~~~~~~~~~~~~~~~~~~~~~
+which xdsl-opt mlir-opt mlir-translate llc
+~~~~~~~~~~~~~~~~~~~~~~~~~
+and fail with "Error 127" (command not found) at the first tool which is missing.
+`xdsl-opt` is a Python tool (see below). The other three come from LLVM, and all of them have to stem from
+the same LLVM version, as `llc` reads the LLVM IR which `mlir-translate` writes.
+
+On Ubuntu 24.04, the LLVM 20 packages ship them: `llc` is part of `llvm-20`, and `mlir-opt` and `mlir-translate`
+are part of `mlir-20-tools`. Install the latter and put the directory of this LLVM first into the `PATH`
+(the plain `mlir-opt` may not be there, only `mlir-opt-20`, depending on the package):
+~~~~~~~~~~~~~~~~~~~~~~~~~
+sudo apt install mlir-20-tools
+export PATH=/usr/lib/llvm-20/bin:$PATH
+which mlir-opt mlir-translate llc
+~~~~~~~~~~~~~~~~~~~~~~~~~
+We have not run the MLIR kernels with this installation: at the time of writing, the package
+is available for Ubuntu 24.04 (20.1.2), but not installed on our test machine. If the tools are not found or
+too old, build LLVM yourself as described below.
+
+`xdsl-opt` is installed into the Python environment of Peano by `pip install -e .` (xdsl is part of
+`requirements.txt`). Activate this environment before you run the generator, `make` or a Jupyter notebook:
+a Jupyter which does not belong to the environment fails with `ModuleNotFoundError: No module named 'xdsl'`.
+
+# Building LLVM with MLIR {#llvm_build}
+
+## Getting the sources
 
 MLIR is not necessarily included in an LLVM install, so it may be necessary to build from source.
 First, clone llvm from GitHub.
@@ -53,6 +150,8 @@ First, clone llvm from GitHub.
 ~~~~~~~~~~~~~~~~~
 git clone --depth 1 https://github.com/llvm/llvm-project.git
 ~~~~~~~~~~~~~~~~~
+
+## CPU only
 
 In general, building MLIR just involves adding "mlir" to the LLVM_ENABLE_PROJECTS CMake option.
 See https://mlir.llvm.org/getting_started/ for information. The command will be similar to
@@ -67,6 +166,8 @@ CC=clang CXX=clang++ cmake -S llvm -B build \
       -DLIBOMP_ARCH="x86_64"
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+## With GPU offloading
+
 However, we generally want to build with
 offloading support. To do so follow the following steps. Note that it assumes the existence of some clang version,
 but we will build a new version of it.
@@ -74,7 +175,7 @@ but we will build a new version of it.
 It is simplest to build separately for AMD and NVIDIA offloading so that AMD libraries don't end up with
 CUDA dependencies and vice-versa.
 
-#### Setup for NVIDIA GPUS
+### Setup for NVIDIA GPUs
 The easiest way to build for offloading is to use the premade CMake cache file (llvm-project/offload/cmake/caches/Offload.cmake).
 Some modifications are required though.
 ";mlir" should be added to LLVM_ENABLE_PROJECTS, "amdgcn-amd-amdhsa" should be removed from LLVM_RUNTIME_TARGETS,
@@ -98,7 +199,7 @@ export LD_LIBRARY_PATH=/cosma/local/Nvidia-hpc-sdk/2025_253/Linux_x86_64/25.3/cu
 ~~~~~~~~~~~~~~~~~~~~
 The version must be less than 13.0, which is not supported as of LLVM 22.1.8.
 
-#### Setup for AMD GPUS
+### Setup for AMD GPUs
 The easiest way to build for offloading is to use the premade CMake cache file (llvm-project/offload/cmake/caches/Offload.cmake).
 Some modifications are required though.
 ";mlir" should be added to LLVM_ENABLE_PROJECTS, "nvptx64-nvidia-cuda" should be removed from LLVM_RUNTIME_TARGETS,
@@ -120,7 +221,7 @@ export LIBRARY_PATH=/cosma/local/rocm/7.2/lib/:$LIBRARY_PATH
 export LD_LIBRARY_PATH=/cosma/local/rocm/7.2/lib/:$LD_LIBRARY_PATH
 ~~~~~~~~~~~~~~~~~~~~
 
-#### Building 
+### Building
 Finally run the following commands
 ~~~~~~~~~~~~~~~~~~~~
 cd llvm-project
@@ -138,6 +239,8 @@ cd build
 ninja
 ninja install
 ~~~~~~~~~~~~~~~~~~~~
+
+### Using the build
 
 To use the built compiler remember to set environment variables appropriately. Here we show
 the settings when using an NVIDIA GPU, where ${LLVM_INSTALL_DIRECTORY} is llvm-project/install-x86.

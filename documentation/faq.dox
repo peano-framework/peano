@@ -400,6 +400,15 @@ in the CMake configuration.
 
   and then you should have it within your notebook.
 
+  <div align="center" style="background-color: #fcc ; padding: 10px; border: 1px solid green;">
+  <b>Python environments.</b>
+  <code>--break-system-packages</code> is a workaround, not the way to go: it installs into the Python of your operating system.
+  The proper solution is to start Jupyter from the activated Peano environment (<code>source .venv/bin/activate</code>),
+  or to register it as a kernel (<code>pip install ipykernel; python3 -m ipykernel install --user --name peano</code>) and to select it in the notebook.
+  Then <code>pip install pyvista</code> within the environment is all you need.
+  If <code>.venv</code> does not exist yet or <code>activate</code> fails, @ref page_installation_home "set it up first (section Python Configuration of the installation page)".
+  </div>
+
 -- ***paraview gives me a glibc error*** similar to 
 
    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

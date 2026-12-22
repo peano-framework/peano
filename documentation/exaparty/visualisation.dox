@@ -30,6 +30,13 @@ python library is required. The library can be installed using pip, i.e.  invoki
 pip install VTUinterface
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+<div align="center" style="background-color: #fcc ; padding: 10px; border: 1px solid green;">
+<b>Python environments.</b>
+Install it into Peano's virtual environment (<code>source .venv/bin/activate</code> in the Peano root first), not into your system Python,
+so that the reader is found by the same interpreter that runs your Peano scripts.
+If <code>.venv</code> does not exist yet or <code>activate</code> fails, @ref page_installation_home "set it up first (section Python Configuration of the installation page)".
+</div>
+
 The reader provides two default options: Either read in a single vtu file, or provide
 it with the .pvd file and specify the time of the snapshot you want to extract.
 

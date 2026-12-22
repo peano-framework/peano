@@ -19,6 +19,13 @@
  pip install -e .
  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+ <div align="center" style="background-color: #fcc ; padding: 10px; border: 1px solid green;">
+ <b>Python environments.</b>
+ Do this once per Peano checkout and reuse the environment for everything (generators, notebooks, visualisation).
+ Do not create a second environment just for PyVista, and do not install it into your system Python.
+ If <code>.venv</code> does not exist yet or <code>activate</code> fails, @ref page_installation_home "set it up first (section Python Configuration of the installation page)".
+ </div>
+
  PyVista itself is not part of Peano's own `requirements.txt` - it is an
  optional, purely postprocessing-side dependency - so install it into that
  same virtual environment on top:
@@ -26,6 +33,13 @@
  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
  pip install pyvista
  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+ <div align="center" style="background-color: #fcc ; padding: 10px; border: 1px solid green;">
+ <b>Python environments.</b>
+ Run this with <code>.venv</code> activated (<code>which pip</code> has to point into it), otherwise PyVista lands in a different Python than the one that runs your scripts.
+ For notebooks, the kernel has to come from the same environment.
+ If <code>.venv</code> does not exist yet or <code>activate</code> fails, @ref page_installation_home "set it up first (section Python Configuration of the installation page)".
+ </div>
 
  Remember to run `source .venv/bin/activate` again in every new terminal
  session before you use PyVista.

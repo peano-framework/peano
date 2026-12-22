@@ -20,6 +20,28 @@ def projectPatchOntoFaces2D(patchData: "double*", faceData: "double*") -> "void"
     faceTop[:, 0:NV, -H:0] = input[:, 0:NV, NV-H:NV]
 
 
+def projectPatchOntoFaces3D(patchData: "double*", faceData: "double*") -> "void":
+    input = DataBlock([[0, NumberOfUnknowns], [0, NV], [0, NV], [0, NV], [0, 1]], "patchData")
+
+    # Project onto x faces. Face f starts at f * NV * NV * H * NumberOfUnknowns * 2
+    faceLeft = DataBlock([[0, NumberOfUnknowns], [-H, H], [0, NV], [0, NV], [0, 1]], "&faceData[0]")
+    faceRight = DataBlock([[0, NumberOfUnknowns], [-H, H], [0, NV], [0, NV], [0, 1]], "&faceData[3 * NV * NV * H * NumberOfUnknowns * 2]")
+    faceLeft[:, 0:H, 0:NV, 0:NV] = input[:, 0:H, 0:NV, 0:NV]
+    faceRight[:, -H:0, 0:NV, 0:NV] = input[:, NV-H:NV, 0:NV, 0:NV]
+
+    # Project onto y faces
+    faceBottom = DataBlock([[0, NumberOfUnknowns], [0, NV], [-H, H], [0, NV], [0, 1]], "&faceData[1 * NV * NV * H * NumberOfUnknowns * 2]")
+    faceTop = DataBlock([[0, NumberOfUnknowns], [0, NV], [-H, H], [0, NV], [0, 1]], "&faceData[4 * NV * NV * H * NumberOfUnknowns * 2]")
+    faceBottom[:, 0:NV, 0:H, 0:NV] = input[:, 0:NV, 0:H, 0:NV]
+    faceTop[:, 0:NV, -H:0, 0:NV] = input[:, 0:NV, NV-H:NV, 0:NV]
+
+    # Project onto z faces
+    faceFront = DataBlock([[0, NumberOfUnknowns], [0, NV], [0, NV], [-H, H], [0, 1]], "&faceData[2 * NV * NV * H * NumberOfUnknowns * 2]")
+    faceBack = DataBlock([[0, NumberOfUnknowns], [0, NV], [0, NV], [-H, H], [0, 1]], "&faceData[5 * NV * NV * H * NumberOfUnknowns * 2]")
+    faceFront[:, 0:NV, 0:NV, 0:H] = input[:, 0:NV, 0:NV, 0:H]
+    faceBack[:, 0:NV, 0:NV, -H:0] = input[:, 0:NV, 0:NV, NV-H:NV]
+
+
 class ProjectPatchOntoFacesGenerator(Solver.NumericalScheme.NumericalSchemeGenerator):
     def __init__(self, solver: Solver):
         super().__init__(solver, { KernelFusion.Off: [exahype2.api.construct_kernel_configuration_case(), exahype2.api.construct_kernel_configuration_case(target=exahype2.api.Target.Accelerator)]})

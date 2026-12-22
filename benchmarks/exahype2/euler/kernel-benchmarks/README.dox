@@ -45,7 +45,7 @@ To build the executables you can run following commands:
 The extension dsl here is misleading in the sense that all of our kernels 
 currently transition into a DSL-based formalism. In that sense, the extension
 is obsolete. However, the DSL unfolds its full potential if and only you use
-@ref page_third-party_xDSL. Without it, the kernel benchmarks fall back to some 
+the MLIR toolchain (@ref documentation_toolchains_llvm). Without it, the kernel benchmarks fall back to some 
 default kernel generations which are plain C++ with SYCL or OpenMP, 
 respectively.
 

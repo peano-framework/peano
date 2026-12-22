@@ -126,9 +126,27 @@ the SISC paper
        }
 
 {% endif %}
+{% if MLIRKernels %}
+
+### DSLHyPE and xDSL/MLIR kernels
+
+This code uses kernels that are written in DSLHyPE and translated through
+MLIR (xDSL). The idea is described in
+
+       @inproceedings{Stokes:2026:dslhype,
+         title={DSLHyPE-a DSL kernel language for the Exascale Hyperbolic PDE Engine ExaHyPE}, 
+         author={Timothy J. R. Stokes and Nick Brown and Thomas A. Flynn and Maurice Jamieson and Tobias Weinzierl},
+         year={2026},
+         eprint={2608.19273},
+         archivePrefix={arXiv},
+         primaryClass={cs.MS},
+         url={https://arxiv.org/abs/2608.19273}, 
+       }
+
+{% endif %}
 
 """
-        ).render(**self.d)
+        ).render(MLIRKernels=bool(self.mlir_dict), **self.d)
 
     def executable_name(self):
         return self.d["EXECUTABLENAME"]

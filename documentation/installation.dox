@@ -35,11 +35,14 @@ We however use a whole set of tools around it.
 ## Recommended
 
 - MPI. MPI's multithreaded support is required.
-- Intel's Threading Build Blocks, C++ threads or OpenMP for multithreading.
 - Python 3 (optional but recommended; not required if you work only with the C++ baseline).
+- A LLVM compiler with clang>=20
+- Package libomp-20-dev or newer (for OpenMP GPU offloading)
+
 
 ## Optional
 
+- OneAPI TBB (alternatively, you can use OpenMP or C++ parallelisation)
 - BLAS
 - The Visualization Toolkit (VTK) if you want to use the built-in visualisation facilities.
 - NVHPC, LLVM Clang, ROCm, AdaptiveCpp or Intel oneAPI for GPU offloading.
@@ -326,6 +329,18 @@ pip install --upgrade pip
 pip install -e .
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
+<div align="center" style="background-color: #fcc ; padding: 10px; border: 1px solid green;">
+<b>How to work with Python environments in Peano.</b>
+Use one virtual environment per Peano checkout, created in its root directory, and nothing else.
+Never run <code>pip</code> against your system Python (no <code>sudo pip</code>, no <code>--break-system-packages</code>):
+this mixes Peano's packages with those of your operating system and breaks as soon as either changes.
+Run <code>source .venv/bin/activate</code> in every new terminal before you invoke a generator script, <code>pip</code> or Jupyter,
+and check with <code>which python3</code> that it points into <code>.venv</code>.
+Install every further package into this very environment (preferably via <code>python3 -m pip install ...</code>, which guarantees that pip belongs to the interpreter you use).
+A Jupyter notebook has to use a kernel of this environment, too (<code>pip install ipykernel</code> inside it).
+If <code>.venv</code> does not exist yet or <code>activate</code> fails, @ref page_installation_home "set it up first (section Python Configuration of the installation page)".
+</div>
+
 This installs both the third-party dependencies (declared in
 `pyproject.toml`, which imports `requirements.txt` from Peano's root directory)
 and Peano's own Python packages, and it sets the Python path automatically.
@@ -361,6 +376,15 @@ source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
 ~~~~~~~~~~~~~~~~~~~~~~~~~
+
+<div align="center" style="background-color: #fcc ; padding: 10px; border: 1px solid green;">
+<b>Python environments.</b>
+Without the editable install, the environment does not know Peano's packages: <code>PYTHONPATH</code> has to be set in every shell
+in which you run a generator script, and it is not tied to the environment.
+Prefer <code>pip install -e .</code> above, as the environment then carries everything.
+In either case, activate <code>.venv</code> before you use <code>pip</code> or Python, and never install into your system Python.
+If <code>.venv</code> does not exist yet or <code>activate</code> fails, @ref page_installation_home "set it up first (section Python Configuration of the installation page)".
+</div>
 
 ## Python Dependencies
 

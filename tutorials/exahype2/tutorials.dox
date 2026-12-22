@@ -50,7 +50,6 @@ Jupyter.
   - \subpage tutorials_exahype2_20_additional-solver-steps
 - Running large parallel codes
   - \subpage tutorials_exahype2_30_domain-decomposition
-  - \subpage tutorials_exahype2_31_euler-with-gpus
   - \subpage tutorials_exahype2_35_offline-load-balancing
   - \subpage tutorials_exahype2_36_checkpointing
 - Coupling

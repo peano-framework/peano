@@ -1139,8 +1139,10 @@ void exagrype::ccz4::ThetaOutputNCP(double* NCPterm, const double* const Q, cons
 
 #if defined(GPUOffloadingOMP)
 #pragma omp declare target
+#if defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
-#elif defined (SharedOMP)
+#endif
+#elif defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
 #endif
 void exagrype::ccz4::maxEigenvalue(
@@ -1166,8 +1168,10 @@ void exagrype::ccz4::maxEigenvalue(
 
 #if defined(GPUOffloadingOMP)
 #pragma omp declare target
+#if defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
-#elif defined (SharedOMP)
+#endif
+#elif defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
 #endif
 //this version use alpha and phi
@@ -1597,8 +1601,10 @@ static void sourceImplementation(double* S, double* Saux, const double* const Q,
 
 #if defined(GPUOffloadingOMP)
 #pragma omp declare target
+#if defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
-#elif defined (SharedOMP)
+#endif
+#elif defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
 #endif
 template <bool SecondOrder>
@@ -2007,8 +2013,10 @@ static void ncpImplementation(double* BgradQ, double* BgradQaux, const double* c
 
 #if defined(GPUOffloadingOMP)
 #pragma omp declare target
+#if defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
-#elif defined (SharedOMP)
+#endif
+#elif defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
 #endif
 void exagrype::ccz4::ncpFirstOrder(double* BgradQ, double* BgradQaux, const double* const Q, const double* const Qaux, const double* const gradQ, const double* const gradQaux, const int normal,
@@ -2028,8 +2036,10 @@ void exagrype::ccz4::ncpFirstOrder(double* BgradQ, double* BgradQaux, const doub
 
 #if defined(GPUOffloadingOMP)
 #pragma omp declare target
+#if defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
-#elif defined (SharedOMP)
+#endif
+#elif defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
 #endif
 void exagrype::ccz4::ncpSecondOrder(double* BgradQ, const double* const Q, const double* const Qaux, const double* const gradQ, const double* const gradQaux, const int normal,
@@ -2049,8 +2059,10 @@ void exagrype::ccz4::ncpSecondOrder(double* BgradQ, const double* const Q, const
 
 #if defined(GPUOffloadingOMP)
 #pragma omp declare target
+#if defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
-#elif defined (SharedOMP)
+#endif
+#elif defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
 #endif
 void exagrype::ccz4::sourceFirstOrder(double* S, double* Saux, const double* const Q, const double* const Qaux,
@@ -2075,8 +2087,10 @@ void exagrype::ccz4::sourceFirstOrder(double* S, double* Saux, const double* con
 
 #if defined(GPUOffloadingOMP)
 #pragma omp declare target
+#if defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
-#elif defined (SharedOMP)
+#endif
+#elif defined(SharedOMP) && defined(OMPSIMDCanBeScatteredBetweenHeaderAndImplementation)
 #pragma omp declare simd
 #endif
 void exagrype::ccz4::sourceSecondOrder(double* S, const double* const Q, const double* const Qaux,

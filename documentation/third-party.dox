@@ -6,8 +6,8 @@
 - @subpage tarch_multicore_otter
 - @subpage page_third-party_OpenBLAS
 - @subpage page_third-party_hdf5
-- @subpage page_third-party_xDSL
 - @subpage tbb_extension
+- @subpage page_third-party_xdsl
 
 
 */

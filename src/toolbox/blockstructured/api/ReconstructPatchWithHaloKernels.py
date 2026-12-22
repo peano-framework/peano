@@ -24,6 +24,32 @@ def reconstructPatchWithHalo2D(QWithHalo: "double*", oldQ: "double*", faceData: 
     output[:, 0:NV, NV:NV+H] = faceTop[:, 0:NV, 0:H]
 
 
+def reconstructPatchWithHalo3D(QWithHalo: "double*", oldQ: "double*", faceData: "double*") -> "void":
+    output = DataBlock([[0, NumberOfUnknowns], [-H, NV + H], [-H, NV + H], [-H, NV + H], [0, 1]], "QWithHalo")
+    input = DataBlock([[0, NumberOfUnknowns], [0, NV], [0, NV], [0, NV], [0, 1]], "oldQ")
+
+    # Copy centre across
+    output[:, 0:NV, 0:NV, 0:NV] = input
+
+    # Copy x faces into halo. Face f starts at f * NV * NV * H * NumberOfUnknowns * 2
+    faceLeft = DataBlock([[0, NumberOfUnknowns], [-H, H], [0, NV], [0, NV], [0, 1]], "&faceData[0]")
+    faceRight = DataBlock([[0, NumberOfUnknowns], [-H, H], [0, NV], [0, NV], [0, 1]], "&faceData[3 * NV * NV * H * NumberOfUnknowns * 2]")
+    output[:, -H:0, 0:NV, 0:NV] = faceLeft[:, -H:0, 0:NV, 0:NV]
+    output[:, NV:NV+H, 0:NV, 0:NV] = faceRight[:, 0:H, 0:NV, 0:NV]
+
+    # Copy y faces into halo
+    faceBottom = DataBlock([[0, NumberOfUnknowns], [0, NV], [-H, H], [0, NV], [0, 1]], "&faceData[1 * NV * NV * H * NumberOfUnknowns * 2]")
+    faceTop = DataBlock([[0, NumberOfUnknowns], [0, NV], [-H, H], [0, NV], [0, 1]], "&faceData[4 * NV * NV * H * NumberOfUnknowns * 2]")
+    output[:, 0:NV, -H:0, 0:NV] = faceBottom[:, 0:NV, -H:0, 0:NV]
+    output[:, 0:NV, NV:NV+H, 0:NV] = faceTop[:, 0:NV, 0:H, 0:NV]
+
+    # Copy z faces into halo
+    faceFront = DataBlock([[0, NumberOfUnknowns], [0, NV], [0, NV], [-H, H], [0, 1]], "&faceData[2 * NV * NV * H * NumberOfUnknowns * 2]")
+    faceBack = DataBlock([[0, NumberOfUnknowns], [0, NV], [0, NV], [-H, H], [0, 1]], "&faceData[5 * NV * NV * H * NumberOfUnknowns * 2]")
+    output[:, 0:NV, 0:NV, -H:0] = faceFront[:, 0:NV, 0:NV, -H:0]
+    output[:, 0:NV, 0:NV, NV:NV+H] = faceBack[:, 0:NV, 0:NV, 0:H]
+
+
 #def reconstructPatchWithHalo(patchData: "::exahype2::CellData<double, double>&") -> "void":
 #    N = Integer("patchData.numberOfCells")
 #    input = DataBlock([[0, NumberOfUnknowns + NumberOfAuxiliaryVariables], [-H, NV + H], [-H, NV + H], [0, N]], "patchData.QIn")

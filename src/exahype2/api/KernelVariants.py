@@ -17,6 +17,38 @@ class OutputLanguage(Enum):
     MLIR = 1
 
 class MemoryLayout(Enum):
+    """!
+
+    Layout of the 2D arrays which a generated kernel works on
+
+    A 2D array (one entry per cell/patch, each holding the unknowns of that patch) is either
+    nested, i.e. a 1D array of pointers to 1D arrays of doubles, or flattened, i.e. one 1D array
+    of doubles. The layout decides this independently for two groups of arrays:
+    the input and output patches of the kernel (`QIn` and `QOut` in the cell data), and the
+    temporaries which the kernel creates itself. All variants are arrays of structures (AoS).
+
+    | Variant | `QIn`, `QOut` | Temporaries | Cell data container (C++ / MLIR) | Kernel namespace suffix |
+    |---------|---------------|-------------|----------------------------------|-------------------------|
+    | `AoS_AllNested` | nested | nested | `exahype2::CellData` / `exahype2::MLIRCellDataNested` | `nested` |
+    | `AoS_CellDataNested_TemporariesFlattened` | nested | flattened | `exahype2::CellData` / `exahype2::MLIRCellDataNested` | `cell_data_nested_temporaries_flattened` |
+    | `AoS_CellDataFlattened_TemporariesNested` | flattened | nested | `exahype2::CellDataFlattened` / `exahype2::MLIRCellDataFlattened` | `cell_data_flattened_temporaries_nested` |
+    | `AoS_AllFlattened` | flattened | flattened | `exahype2::CellDataFlattened` / `exahype2::MLIRCellDataFlattened` | `flattened` |
+
+    **Remarks**
+
+    - Flattened temporaries need fewer allocations, as one array replaces one array of pointers plus
+      one allocation per entry. They also avoid indirect memory accesses. This combination is usually beneficial, and it also makes
+      MoveMemRefAllocationsToStart and ReuseMemRefAllocations more effective. However, you pay a price:
+      To eliminate nested data structures with indirect memory accesses, data has to be copied around prior to a kernel invocation.
+    - Flattened `QIn` and `QOut` do not match the nested arrays which Peano's
+      data management hands over. The cell update then copies the patches into the flattened
+      container before the kernel runs (`UpdateCellWithDataMovement`), i.e. you pay additional transfers.
+    - The accelerator target (`Target.Accelerator`) in C++ uses `exahype2::CopyCellDataGPU` as container
+      whatever the layout; the layout still selects whether the arrays are nested or flattened.
+    - The default of `construct_kernel_configuration_case()` is `AoS_CellDataNested_TemporariesFlattened`.
+      The numerical schemes start with `AoS_AllNested` and use `AoS_AllFlattened` for the kernels of the initial conditions.
+
+    """
     AoS_AllNested = 0
     AoS_CellDataFlattened_TemporariesNested = 1
     AoS_CellDataNested_TemporariesFlattened = 2

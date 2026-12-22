@@ -688,7 +688,7 @@ class RusanovWithExplicitEulerGenerator(Solver.NumericalScheme.NumericalSchemeGe
                     )
                 )
         else:
-            if self._configurations[0][3] == MemoryLayout.AoS_AllNested or self._configurations[0][3] == MemoryLayout.AoS_CellDataNested_TemporariesFlattened:
+            if self._configurations[KernelFusion.Off][0][3] == MemoryLayout.AoS_AllNested or self._configurations[KernelFusion.Off][0][3] == MemoryLayout.AoS_CellDataNested_TemporariesFlattened:
                 update_cell_task.add_action_set(
                     UpdateCellWithDataMovement(
                         self._solver,

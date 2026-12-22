@@ -129,6 +129,13 @@ h5py which you can install via pip, e.g.
 
          pip install h5py
 
+<div align="center" style="background-color: #fcc ; padding: 10px; border: 1px solid green;">
+<b>Python environments.</b>
+Run this inside Peano's virtual environment (<code>source .venv/bin/activate</code> in the Peano root first), not as a system-wide installation.
+<code>h5py</code> is not required by the standard environment, so installing it there adds it to the one environment that all Peano scripts use.
+If <code>.venv</code> does not exist yet or <code>activate</code> fails, @ref page_installation_home "set it up first (section Python Configuration of the installation page)".
+</div>
+
 
 
 # Equations for "Minimal" SPH

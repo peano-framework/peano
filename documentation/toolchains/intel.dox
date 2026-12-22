@@ -185,6 +185,46 @@ You might want to switch to <a href="https://github.com/neuroradiology/OpenSYCL"
 </div>
 
 
+# MLIR and xDSL
+
+The @ref page_third-party_xdsl "xDSL"-based kernels of @ref page_exahype2_dsl "DSLHyPE" 
+(e.g. @ref tutorials_exahype2_hpc_gpus) do not need any change of Peano or of its
+configuration if you use icpx. The oneAPI compilers, however, do not ship MLIR: there is no
+`mlir-opt` and no `mlir-translate`, and the `llc` in `compiler/bin/compiler` of oneAPI is not on the `PATH`
+and does not replace the one of an MLIR installation.
+The generated Makefile calls
+
+~~~~~~~~~~~~~~~~~~~~~~~
+xdsl-opt ... | mlir-opt ... | mlir-translate --mlir-to-llvmir > kernel.ll
+llc -relocation-model=pic -filetype=obj kernel.ll -o kernel_mlir.o
+~~~~~~~~~~~~~~~~~~~~~~~
+
+as plain commands, and links `kernel_mlir.o` with `$(CXX)`, i.e. with icpx.
+The C++ part of your code is compiled with icpx as always, and an object file written by `llc` links
+without further flags (we checked this with oneAPI 2024.2.1, and with `-qopenmp` in the link line).
+All you need on top of the installation of xDSL is an MLIR installation next to oneAPI:
+
+1. Build LLVM with `mlir` as described in @ref documentation_toolchains_llvm "Building MLIR". As you use icpx
+   for Peano, clang, the runtimes and the offloading cache file of that page are not required;
+   `LLVM_ENABLE_PROJECTS="mlir"` and `LLVM_TARGETS_TO_BUILD="host"` suffice.
+2. Add its `bin` directory to the **end** of your `PATH` (after you have sourced `setvars.sh` of oneAPI), so
+   it does not hide the compilers or tools of oneAPI:
+   ~~~~~~~~~~~~~~~~~~~~~~~
+   export PATH=$PATH:${LLVM_INSTALL_DIRECTORY}/bin
+   which xdsl-opt mlir-opt mlir-translate llc
+   ~~~~~~~~~~~~~~~~~~~~~~~
+3. Make sure that `llc` is the one of this MLIR installation. `mlir-translate` writes LLVM IR of its
+   own LLVM version, and an older `llc` (e.g. the one of your distribution, `/usr/bin/llc`) rejects it.
+
+<div style="background-color: #fcc ; padding: 10px; border: 1px solid green;"> 
+We have checked that icpx links the object files of `llc`. The whole MLIR chain
+(`mlir-opt` and `mlir-translate`) has not been run on a machine with oneAPI yet, as MLIR is not installed there.
+</div>
+
+The MLIR GPU pipeline of ExaHyPE targets NVIDIA (NVVM) and AMD GPUs through LLVM. It does not offload to Intel GPUs. 
+For Intel GPUs, offload the C++ kernels with the OpenMP or SYCL configurations above.
+
+
 # Intel MPI
 
 Intel's MPI wrapper is mpiicpc even though they now want you to use icpx

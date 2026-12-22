@@ -124,7 +124,6 @@ For HPC systems and reproducible environments, we also maintain
   - @ref tarch_multicore_otter
   - @ref page_third-party_OpenBLAS
   - @ref page_third-party_hdf5
-  - @ref page_third-party_xDSL
   - @ref tbb_extension
 
 <hr>

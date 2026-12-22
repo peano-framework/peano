@@ -104,6 +104,22 @@ Variants = {
     ),
 }
 
+## MLIR flavours of the fv kernels: memory layout and optimisation passes (in
+## the order they are given to the generator). The argument is the maximum
+## size of a single temporary, i.e. of a patch including its halo.
+MLIRFlavours = {
+    "reuse": lambda max_patch_size: (
+        exahype2.api.MemoryLayout.AoS_AllNested,
+        [exahype2.api.ReuseMemRefAllocations(max_allocation_size=max_patch_size)],
+    ),
+    "bare": lambda max_patch_size: (exahype2.api.MemoryLayout.AoS_AllNested, []),
+    "flattened": lambda max_patch_size: (exahype2.api.MemoryLayout.AoS_CellDataNested_TemporariesFlattened, []),
+    "flattened-move": lambda max_patch_size: (
+        exahype2.api.MemoryLayout.AoS_CellDataNested_TemporariesFlattened,
+        [exahype2.api.MoveMemRefAllocationsToStart()],
+    ),
+}
+
 ## Load balancings which decide at runtime. Without load balancing (none) or
 ## with the offline one, there is no entry here.
 RuntimeLoadBalancings = {
@@ -306,7 +322,13 @@ def parse_arguments():
     build.add_argument(
         "--mlir",
         action="store_true",
-        help="Use the MLIR versions for timestepping kernels",
+        help="Compile the time stepping kernels on the CPU through xDSL/MLIR (serial, AoS) instead of the generic C++ generator.",
+    )
+    build.add_argument(
+        "--mlir-flavour",
+        choices=list(MLIRFlavours),
+        default="reuse",
+        help="Flavour of the MLIR kernels (only with --mlir and --scheme fv). reuse: all data nested, pass ReuseMemRefAllocations. bare: all data nested, no passes. flattened: cell data nested but temporaries flattened, no passes. flattened-move: as flattened plus pass MoveMemRefAllocationsToStart.",
     )
     build.add_argument(
         "--variant",
@@ -346,8 +368,12 @@ def parse_arguments():
         parser.error("--patch-size has to be even")
     if arguments.scheme == "fv" and (arguments.ko_sigma > 0.0 or arguments.lopsided):
         parser.error("--ko-sigma and --lopsided require --scheme fd4")
+    if arguments.mlir and arguments.ko_sigma > 0.0:
+        parser.error("--mlir does not support --ko-sigma: the dissipation scheme has no MLIR generator")
     if arguments.ko_quantities is not None and arguments.ko_sigma <= 0.0:
         parser.error("--ko-quantities requires --ko-sigma > 0")
+    if arguments.mlir_flavour != "reuse" and (not arguments.mlir or arguments.scheme != "fv"):
+        parser.error("--mlir-flavour other than reuse requires --mlir and --scheme fv")
     if arguments.amr_levels < 0:
         parser.error("--amr-levels must not be negative")
     if (
@@ -379,8 +405,11 @@ def create_numerical_scheme(solver, arguments):
         )
         if arguments.mlir:
             max_patch_size = pow(arguments.patch_size + 2, 3) * solver.unknowns
-            solver.numerical_scheme._generator = exahype2.api.fv.RusanovWithExplicitEulerGenerator(solver, 
-                [(exahype2.api.Target.Serial, True, exahype2.api.OutputLanguage.MLIR, exahype2.api.MemoryLayout.AoS_AllNested, [exahype2.api.ReuseMemRefAllocations(max_allocation_size=max_patch_size)])]
+            layout, passes = MLIRFlavours[arguments.mlir_flavour](max_patch_size)
+            solver.numerical_scheme._generator = exahype2.api.fv.RusanovWithExplicitEulerGenerator(solver,
+                {exahype2.api.KernelFusion.Off: [
+                    (exahype2.api.Target.Serial, True, exahype2.api.OutputLanguage.MLIR, layout, passes)
+                    ]}
             )
     else:
         package = exahype2.api.rkfd4
