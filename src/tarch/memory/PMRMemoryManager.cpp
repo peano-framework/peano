@@ -57,11 +57,13 @@ void* tarch::memory::PMRMemoryManager::allocateRawData(
   );
   *reinterpret_cast<Header*>(block) = Header{Marker, paddedSize};
 
+  #if defined(MemoryUsageStatistics)
   const std::size_t used    = _usedMemory += paddedSize;
   std::size_t       maxUsed = _maxUsedMemory;
   while (used > maxUsed
          and not _maxUsedMemory.compare_exchange_weak(maxUsed, used)) {
   }
+  #endif
 
   void* result = block + AlignmentOnHeap;
   #if PeanoDebug >= 1
@@ -95,7 +97,9 @@ void tarch::memory::PMRMemoryManager::free(void* pointer, AllocationMode mode) {
 
   const std::size_t size = header->size;
   header->marker         = 0;
+  #if defined(MemoryUsageStatistics)
   _usedMemory -= size;
+  #endif
   _pool.deallocate(block, size + AlignmentOnHeap, AlignmentOnHeap);
 }
 
@@ -114,24 +118,30 @@ void tarch::memory::PMRMemoryManager::free(
 }
 
 void tarch::memory::PMRMemoryManager::clear() {
+  #if defined(MemoryUsageStatistics)
   if (_usedMemory == 0) {
     _pool.release();
   }
+  #endif
 }
 
 std::size_t tarch::memory::PMRMemoryManager::getAllocatedMemory() const {
   return _upstream.getAllocatedBytes();
 }
 
+#if defined(MemoryUsageStatistics)
 std::size_t tarch::memory::PMRMemoryManager::getUsedMemory() const {
   return _usedMemory;
 }
+#endif
 
 std::string tarch::memory::PMRMemoryManager::toString() const {
   std::ostringstream message;
-  message
-    << "(allocated=" << getAllocatedMemory() << ",used=" << _usedMemory
-    << ",max-used=" << _maxUsedMemory << ")";
+  message << "(allocated=" << getAllocatedMemory();
+  #if defined(MemoryUsageStatistics)
+  message << ",used=" << _usedMemory << ",max-used=" << _maxUsedMemory;
+  #endif
+  message << ")";
   return message.str();
 }
 

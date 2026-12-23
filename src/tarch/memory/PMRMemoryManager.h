@@ -67,6 +67,13 @@ namespace tarch {
  *
  * All operations but clear() are thread-safe.
  *
+ * The manager counts the bytes in use (getUsedMemory()) only if
+ * MemoryUsageStatistics is defined, see AbstractMemoryManager.h. The counters
+ * are atomics which all threads share, and they cost up to 10% of the runtime of
+ * a code with many cores. In builds without them, getUsedMemory() does not
+ * exist and clear() does nothing, as it cannot know whether blocks are still
+ * in use. The memory returns to the system at the end of the program.
+ *
  * Why we pool and what we have measured is recorded in the architecture
  * decision records in src/tarch/memory/adrs.
  */
@@ -115,12 +122,16 @@ class tarch::memory::PMRMemoryManager: public tarch::memory::AbstractMemoryManag
       &_upstream
     };
 
+    #if defined(MemoryUsageStatistics)
     /**
-     * Bytes which are in use at the moment, without the headers.
+     * Bytes which are in use at the moment, without the headers. These
+     * atomics are shared by all threads. They slow down allocations on many
+     * cores, i.e. they exist in builds with MemoryUsageStatistics only.
      */
     std::atomic<std::size_t> _usedMemory{0};
 
     std::atomic<std::size_t> _maxUsedMemory{0};
+    #endif
 
   public:
     PMRMemoryManager()           = default;
@@ -151,7 +162,9 @@ class tarch::memory::PMRMemoryManager: public tarch::memory::AbstractMemoryManag
 
     std::size_t getAllocatedMemory() const override;
 
+    #if defined(MemoryUsageStatistics)
     std::size_t getUsedMemory() const override;
+    #endif
 
     std::string toString() const override;
 

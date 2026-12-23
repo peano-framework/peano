@@ -66,4 +66,10 @@ some 1400 MiB (one run each). We have not adopted this.
 - Blocks of more than 4 MiB are not recycled.
 - `clear()` releases memory only if no block is in use, and it is not
   thread-safe anymore.
+- The counters of the bytes in use are atomics shared by all threads. On gi001,
+  they cost about 4% of the step time of the single black hole on 16 and about
+  10% on 32 threads (two runs each, one at 32 threads for the variant without
+  counters). We therefore keep them only in builds with `PeanoDebug>=1` or
+  `TrackStatistics` (macro `MemoryUsageStatistics`). Elsewhere,
+  `getUsedMemory()` is not declared and `clear()` does nothing.
 - The behaviour depends on the standard library. We have looked at GCC's only.

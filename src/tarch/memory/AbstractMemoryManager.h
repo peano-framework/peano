@@ -13,6 +13,20 @@
 #include <sycl/sycl.hpp>
 #endif
 
+/**
+ * Memory managers track how many bytes are in use at the moment only if this
+ * macro is defined, i.e. in the builds with PeanoDebug>=1 and in the ones with
+ * TrackStatistics. In release builds, the counters would be atomics shared by
+ * all threads, i.e. every allocation and every free would bounce the same
+ * cache line between the cores. Measurements: 4% of the runtime of the
+ * single black hole on 16 and 10% on 32 cores. Without the macro,
+ * getUsedMemory() is not declared at all. Use it in assertions and tests only,
+ * the latter guarded by this macro.
+ */
+#if PeanoDebug>=1 || defined(TrackStatistics)
+  #define MemoryUsageStatistics
+#endif
+
 namespace tarch {
   namespace accelerator {
     #if defined(GPUOffloadingSYCL)
@@ -136,10 +150,13 @@ class tarch::memory::AbstractMemoryManager {
      */
     virtual std::size_t getAllocatedMemory() const = 0;
 
+    #if defined(MemoryUsageStatistics)
     /**
-     * @return Bytes which are in use at the moment.
+     * @return Bytes which are in use at the moment. Only available if
+     *   MemoryUsageStatistics is defined.
      */
     virtual std::size_t getUsedMemory() const = 0;
+    #endif
 
     virtual std::string toString() const = 0;
 

@@ -58,9 +58,11 @@ std::size_t tarch::accelerator::GPUMemoryManager::getAllocatedMemory() const {
   return _devicePool.getAllocatedMemory();
 }
 
+#if defined(MemoryUsageStatistics)
 std::size_t tarch::accelerator::GPUMemoryManager::getUsedMemory() const {
   return _devicePool.getUsedMemory();
 }
+#endif
 
 std::string tarch::accelerator::GPUMemoryManager::toString() const {
   return _devicePool.toString();

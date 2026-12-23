@@ -20,7 +20,10 @@ void tarch::memory::tests::PMRMemoryManagerTest::run() {
   testMethod(testRecycleBlocks);
   testMethod(testAlignmentAndPadding);
   testMethod(testNativeMode);
+#if defined(MemoryUsageStatistics)
+  // Releasing the pool is safe only if the manager counts what is in use
   testMethod(testClear);
+#endif
   testMethod(testConcurrentUse);
 }
 
@@ -37,7 +40,9 @@ void tarch::memory::tests::PMRMemoryManagerTest::testRecycleBlocks() {
   manager.free(nullptr);
 
   validateEquals(manager.getAllocatedMemory(), allocated);
+#if defined(MemoryUsageStatistics)
   validateEquals(manager.getUsedMemory(), static_cast<std::size_t>(0));
+#endif
 }
 
 void tarch::memory::tests::PMRMemoryManagerTest::testAlignmentAndPadding() {
@@ -46,15 +51,19 @@ void tarch::memory::tests::PMRMemoryManagerTest::testAlignmentAndPadding() {
   for (std::size_t size : {1, 100, 4097, 800000, 8000000}) {
     unsigned char* data = manager.allocate<unsigned char>(size);
     validate(reinterpret_cast<std::uintptr_t>(data) % AlignmentOnHeap == 0);
+#if defined(MemoryUsageStatistics)
     validate(manager.getUsedMemory() >= size);
     validateEquals(manager.getUsedMemory() % AlignmentOnHeap, 0U);
+#endif
 #if PeanoDebug >= 1
     validate(data[0] == 0xFF and data[size - 1] == 0xFF);
 #endif
     data[0]        = 0;
     data[size - 1] = 0;
     manager.free(data);
+#if defined(MemoryUsageStatistics)
     validateEquals(manager.getUsedMemory(), static_cast<std::size_t>(0));
+#endif
   }
 }
 
@@ -66,7 +75,9 @@ void tarch::memory::tests::PMRMemoryManagerTest::testNativeMode() {
   double* data = manager.allocate<double>(100, AllocationMode::Native);
   validate(reinterpret_cast<std::uintptr_t>(data) % AlignmentOnHeap == 0);
   data[99] = 1.0;
+#if defined(MemoryUsageStatistics)
   validateEquals(manager.getUsedMemory(), static_cast<std::size_t>(0));
+#endif
   validateEquals(manager.getAllocatedMemory(), allocatedBefore);
   manager.free(data, AllocationMode::Native);
   manager.free(nullptr, AllocationMode::Native);
@@ -137,5 +148,7 @@ void tarch::memory::tests::PMRMemoryManagerTest::testConcurrentUse() {
     thread.join();
   }
 
+#if defined(MemoryUsageStatistics)
   validateEquals(manager.getUsedMemory(), static_cast<std::size_t>(0));
+#endif
 }

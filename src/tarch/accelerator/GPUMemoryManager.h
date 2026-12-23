@@ -105,7 +105,9 @@ class tarch::accelerator::GPUMemoryManager:
 
     std::size_t getAllocatedMemory() const override;
 
+    #if defined(MemoryUsageStatistics)
     std::size_t getUsedMemory() const override;
+    #endif
 
     std::string toString() const override;
 

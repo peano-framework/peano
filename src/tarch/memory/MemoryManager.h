@@ -144,10 +144,12 @@ class tarch::memory::MemoryManager: public tarch::memory::AbstractMemoryManager 
      */
     std::size_t getAllocatedMemory() const override;
 
+    #if defined(MemoryUsageStatistics)
     /**
      * @return Sum over host and devices.
      */
     std::size_t getUsedMemory() const override;
+    #endif
 
     std::string toString() const override;
 

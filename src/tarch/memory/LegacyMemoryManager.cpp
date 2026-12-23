@@ -58,8 +58,10 @@ void* tarch::memory::LegacyMemoryManager::grabPage(
     assertion2(false, result, device);
   }
 
+  #if defined(MemoryUsageStatistics)
   _usedMemory += size;
   _maxUsedMemory = std::max(_maxUsedMemory, _usedMemory);
+  #endif
 
   return result;
 }
@@ -83,7 +85,9 @@ void tarch::memory::LegacyMemoryManager::returnPage(void* page, DeviceKey device
   const std::size_t size = usedPage->second;
   deviceMemory.usedPages.erase(usedPage);
   deviceMemory.freePages[size].push_back(page);
+  #if defined(MemoryUsageStatistics)
   _usedMemory -= size;
+  #endif
 }
 
 void* tarch::memory::LegacyMemoryManager::allocateOnDevice(
@@ -180,18 +184,22 @@ std::size_t tarch::memory::LegacyMemoryManager::getAllocatedMemory() const {
   return _allocatedMemory;
 }
 
+#if defined(MemoryUsageStatistics)
 std::size_t tarch::memory::LegacyMemoryManager::getUsedMemory() const {
   tarch::multicore::Lock lock(_semaphore);
   return _usedMemory;
 }
+#endif
 
 std::string tarch::memory::LegacyMemoryManager::toString() const {
   tarch::multicore::Lock lock(_semaphore);
 
   std::ostringstream message;
-  message
-    << "(allocated=" << _allocatedMemory << ",used=" << _usedMemory
-    << ",max-used=" << _maxUsedMemory << ")";
+  message << "(allocated=" << _allocatedMemory;
+  #if defined(MemoryUsageStatistics)
+  message << ",used=" << _usedMemory << ",max-used=" << _maxUsedMemory;
+  #endif
+  message << ")";
   return message.str();
 }
 

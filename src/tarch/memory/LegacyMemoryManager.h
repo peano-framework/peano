@@ -110,12 +110,14 @@ class tarch::memory::LegacyMemoryManager: public tarch::memory::AbstractMemoryMa
      */
     std::size_t _allocatedMemory{0};
 
+    #if defined(MemoryUsageStatistics)
     /**
      * Bytes which are in use at the moment.
      */
     std::size_t _usedMemory{0};
 
     std::size_t _maxUsedMemory{0};
+    #endif
 
   public:
     LegacyMemoryManager() = default;
@@ -198,7 +200,9 @@ class tarch::memory::LegacyMemoryManager: public tarch::memory::AbstractMemoryMa
 
     std::size_t getAllocatedMemory() const override;
 
+    #if defined(MemoryUsageStatistics)
     std::size_t getUsedMemory() const override;
+    #endif
 
     std::string toString() const override;
 

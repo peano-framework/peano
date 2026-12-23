@@ -71,7 +71,9 @@ void tarch::memory::tests::LegacyMemoryManagerTest::testRecyclePages() {
   manager.free(second);
   manager.free(third);
   manager.free(nullptr);
+#if defined(MemoryUsageStatistics)
   validateEquals(manager.getUsedMemory(), static_cast<std::size_t>(0));
+#endif
 }
 
 void tarch::memory::tests::LegacyMemoryManagerTest::testAlignmentAndPadding() {
@@ -81,10 +83,12 @@ void tarch::memory::tests::LegacyMemoryManagerTest::testAlignmentAndPadding() {
 
   void* data = manager.allocateRawData(1);
   validate(reinterpret_cast<std::uintptr_t>(data) % AlignmentOnHeap == 0);
+#if defined(MemoryUsageStatistics)
   validateEquals(
     manager.getUsedMemory(),
     static_cast<std::size_t>(AlignmentOnHeap)
   );
+#endif
   manager.free(data);
 
 #if PeanoDebug >= 1
@@ -128,7 +132,9 @@ void tarch::memory::tests::LegacyMemoryManagerTest::testNativeMode() {
   validate(reinterpret_cast<std::uintptr_t>(first) % AlignmentOnHeap == 0);
   first[99] = 1.0;
   validateEquals(acquired, 1);
+#if defined(MemoryUsageStatistics)
   validateEquals(manager.getUsedMemory(), static_cast<std::size_t>(0));
+#endif
   validateEquals(manager.getAllocatedMemory(), static_cast<std::size_t>(0));
 
   manager.free(first, AllocationMode::Native);
@@ -148,7 +154,9 @@ void tarch::memory::tests::LegacyMemoryManagerTest::testNativeMode() {
   manager.free(native, AllocationMode::Native);
   manager.free(recycled);
   validateEquals(released, 3);
+#if defined(MemoryUsageStatistics)
   validateEquals(manager.getUsedMemory(), static_cast<std::size_t>(0));
+#endif
   validate(manager.getAllocatedMemory() > 0);
 }
 
@@ -163,7 +171,9 @@ void tarch::memory::tests::LegacyMemoryManagerTest::testClearKeepsUsedPages() {
 
   manager.clear();
   validateEquals(released, 1);
+#if defined(MemoryUsageStatistics)
   validateEquals(manager.getAllocatedMemory(), manager.getUsedMemory());
+#endif
 
   used[63] = 1.0;
   manager.free(used);
@@ -231,6 +241,8 @@ void tarch::memory::tests::LegacyMemoryManagerTest::testConcurrentUse() {
     thread.join();
   }
 
+#if defined(MemoryUsageStatistics)
   validateEquals(manager.getUsedMemory(), static_cast<std::size_t>(0));
+#endif
   validateEquals(acquired, NumberOfThreads * NumberOfPages);
 }

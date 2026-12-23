@@ -80,6 +80,7 @@ std::size_t tarch::memory::MemoryManager::getAllocatedMemory() const {
 }
 
 
+#if defined(MemoryUsageStatistics)
 std::size_t tarch::memory::MemoryManager::getUsedMemory() const {
   std::size_t result = _hostManager->getUsedMemory();
   if (_deviceManager != nullptr) {
@@ -87,6 +88,7 @@ std::size_t tarch::memory::MemoryManager::getUsedMemory() const {
   }
   return result;
 }
+#endif
 
 
 std::string tarch::memory::MemoryManager::toString() const {
