@@ -4,8 +4,6 @@
 
 #include "tarch/memory/AbstractMemoryManager.h"
 
-#include <mutex>
-
 namespace tarch {
   namespace memory {
     class MemoryManager;
@@ -44,12 +42,12 @@ namespace tarch {
  * }
  * @enddot
  *
- * The singleton owns the two managers. It creates them on first use and never
- * destroys them, unless you replace one through resetMemoryManager().
- * Objects with static storage duration may allocate before main() and free
- * memory while the program shuts down, and the order of their construction and
- * destruction is not defined. The singleton itself needs no initialisation at
- * runtime.
+ * The singleton owns the two managers. Its constructor creates them, and they
+ * are never destroyed, unless you replace one through resetMemoryManager().
+ * Objects with static storage duration can hence free memory while the program
+ * shuts down. They must not allocate before main(): the order in which static
+ * objects are constructed is not defined across translation units, i.e. the
+ * singleton might not exist yet.
  *
  * Peano codes allocate big arrays of only a few different sizes, such as the
  * data of cells and faces, at a high rate, often on one thread, and release them
@@ -70,35 +68,19 @@ namespace tarch {
  */
 class tarch::memory::MemoryManager: public tarch::memory::AbstractMemoryManager {
   private:
-    /**
-     * As its constructor is constexpr, the singleton is initialised before any
-     * code runs.
-     */
     static MemoryManager _singleton;
 
     /**
-     * Manager of main memory, see getHostManager().
+     * The managers of main memory and of the devices. Without GPU offloading,
+     * there is no manager of the devices.
      */
-    mutable std::once_flag         _createHostManager;
-    mutable AbstractMemoryManager* _hostManager{nullptr};
+    AbstractMemoryManager* _hostManager{nullptr};
+    AbstractMemoryManager* _deviceManager{nullptr};
 
     /**
-     * Manager of the devices, see getDeviceManager().
+     * Create the managers.
      */
-    mutable std::once_flag         _createDeviceManager;
-    mutable AbstractMemoryManager* _deviceManager{nullptr};
-
-    MemoryManager() = default;
-
-    /**
-     * Create the manager of the host if this has not happened yet.
-     */
-    AbstractMemoryManager& getHostManager() const;
-
-    /**
-     * Counterpart of getHostManager(). It fails if there is no GPU offloading.
-     */
-    AbstractMemoryManager& getDeviceManager() const;
+    MemoryManager();
 
   public:
     static MemoryManager& getInstance();
@@ -121,7 +103,8 @@ class tarch::memory::MemoryManager: public tarch::memory::AbstractMemoryManager 
      * i.e. best call this routine at the start of the program. Blocks of
      * AllocationMode::Native are not tracked and hence do not count.
      *
-     * Not thread-safe.
+     * Not thread-safe. SYCL has no device number of the host, so the host
+     * manager cannot be replaced there.
      *
      * @param manager Manager to use from now on, created through new.
      * @param device  The host or any device, which selects the manager to

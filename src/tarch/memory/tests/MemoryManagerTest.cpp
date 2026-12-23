@@ -68,6 +68,7 @@ void tarch::memory::tests::MemoryManagerTest::testCentralAllocationRoutines() {
 }
 
 void tarch::memory::tests::MemoryManagerTest::testResetMemoryManager() {
+#if !defined(GPUOffloadingSYCL)
   tarch::memory::MemoryManager& dispatcher = tarch::memory::MemoryManager::getInstance();
 
   tarch::memory::LegacyMemoryManager* legacy = new tarch::memory::LegacyMemoryManager();
@@ -80,4 +81,5 @@ void tarch::memory::tests::MemoryManagerTest::testResetMemoryManager() {
 
   // Restore the default, which deletes legacy
   dispatcher.resetMemoryManager(new tarch::memory::PMRMemoryManager(), tarch::accelerator::Device::HostDevice);
+#endif
 }

@@ -22,10 +22,9 @@ without a device argument:
 | `LegacyMemoryManager` | the former free lists; baseline for measurements                   |
 
 - `MemoryManager` is the only singleton. It owns one manager for the host and one
-  for the devices, which it creates on first use and never destroys.
-- `resetMemoryManager()` replaces either manager, e.g. to return to
-  `LegacyMemoryManager`, as long as the previous one has no block in use. The
-  singleton owns the new manager and deletes the previous one.
+  for the devices.
+- `resetMemoryManager()` replaces either of them, e.g. to return to
+  `LegacyMemoryManager`.
 - Code calls `MemoryManager` only, for devices, too. `copyData()` is part of the
   interface and a plain `memcpy` in the managers of main memory.
 - `GPUMemoryManager` cannot use the standard pool: that writes its bookkeeping
