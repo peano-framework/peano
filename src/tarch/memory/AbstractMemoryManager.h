@@ -39,7 +39,11 @@ namespace tarch {
  * Each request states a tarch::memory::AllocationMode: Recycle (default) pools
  * the memory, Native passes the request on to the system.
  *
- * Most code uses MemoryManager, which delegates to the right implementation.
+ * ## Convention
+ *
+ * Implementations are ordinary classes. The only singleton is MemoryManager,
+ * which owns one instance for the host and one for the devices and dispatches
+ * to them, see there. Do not add a getInstance() to another implementation.
  *
  * @dot
  * digraph MemoryManagers {
@@ -140,9 +144,17 @@ class tarch::memory::AbstractMemoryManager {
     virtual std::string toString() const = 0;
 
     /**
-     * Copy length bytes within main memory.
+     * Copy length bytes from the memory of sourceDevice into the one of
+     * destinationDevice. With SYCL, the copy uses the queue of the
+     * destination. Managers of main memory ignore the devices.
      */
-    static void copyData(void* destination, void* source, std::size_t length);
+    virtual void copyData(
+      void*       destination,
+      void*       source,
+      std::size_t length,
+      DeviceType  destinationDevice,
+      DeviceType  sourceDevice
+    ) = 0;
 };
 
 #include "tarch/memory/AbstractMemoryManager.cpph"

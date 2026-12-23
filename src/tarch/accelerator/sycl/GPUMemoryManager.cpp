@@ -6,12 +6,6 @@
 
 #include "tarch/accelerator/accelerator.h"
 
-tarch::accelerator::GPUMemoryManager&
-tarch::accelerator::GPUMemoryManager::getInstance() {
-  static tarch::accelerator::GPUMemoryManager singleton;
-  return singleton;
-}
-
 tarch::accelerator::GPUMemoryManager::DevicePool::~DevicePool() {
   clear();
 }
@@ -75,7 +69,7 @@ std::string tarch::accelerator::GPUMemoryManager::toString() const {
 void tarch::accelerator::GPUMemoryManager::copyData(
   void*  destination,
   void*  source,
-  size_t length,
+  std::size_t length,
   ::sycl::queue& destinationDevice,
   ::sycl::queue&
 ) {

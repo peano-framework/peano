@@ -38,12 +38,6 @@ bool tarch::memory::PMRMemoryManager::CountingResource::do_is_equal(
   return this == &other;
 }
 
-tarch::memory::PMRMemoryManager& tarch::memory::PMRMemoryManager::getInstance() {
-  static tarch::memory::PMRMemoryManager* singleton
-    = new tarch::memory::PMRMemoryManager();
-  return *singleton;
-}
-
 void* tarch::memory::PMRMemoryManager::allocateRawData(
   std::size_t size, AllocationMode mode
 ) {
@@ -139,4 +133,11 @@ std::string tarch::memory::PMRMemoryManager::toString() const {
     << "(allocated=" << getAllocatedMemory() << ",used=" << _usedMemory
     << ",max-used=" << _maxUsedMemory << ")";
   return message.str();
+}
+
+
+void tarch::memory::PMRMemoryManager::copyData(
+  void* destination, void* source, std::size_t length, DeviceType, DeviceType
+) {
+  std::memcpy(destination, source, length);
 }

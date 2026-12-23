@@ -21,10 +21,12 @@ namespace tarch {
  * Manager of main memory on top of the standard library's pool
  *
  * free() does not return memory to the operating system (or to the C
- * library): The manager keeps the block and hands it out again. This is the
- * manager which tarch::memory::MemoryManager uses for main memory. See
+ * library): The manager keeps the block and hands it out again. See
  * AbstractMemoryManager for the interface. It serves main memory only, i.e.
  * the routines with a device argument accept the host only.
+ *
+ * This is no singleton. MemoryManager owns the instance which serves Peano's
+ * requests for main memory.
  *
  * ## The pool
  *
@@ -124,12 +126,6 @@ class tarch::memory::PMRMemoryManager: public tarch::memory::AbstractMemoryManag
     PMRMemoryManager()           = default;
     ~PMRMemoryManager() override = default;
 
-    /**
-     * The instance is never destroyed. Objects with static storage duration
-     * free memory while the program shuts down, and the order of these
-     * destructions is not defined.
-     */
-    static PMRMemoryManager& getInstance();
 
     void* allocateRawData(
       std::size_t size, AllocationMode mode = AllocationMode::Recycle
@@ -158,4 +154,12 @@ class tarch::memory::PMRMemoryManager: public tarch::memory::AbstractMemoryManag
     std::size_t getUsedMemory() const override;
 
     std::string toString() const override;
+
+    void copyData(
+      void*       destination,
+      void*       source,
+      std::size_t length,
+      DeviceType  destinationDevice,
+      DeviceType  sourceDevice
+    ) override;
 };

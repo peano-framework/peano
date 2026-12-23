@@ -172,7 +172,7 @@ The target decides which kernel is written:
 - `Target.Serial` and `Target.Multicore` generate kernels for the host.
 - `Target.Accelerator` generates kernels whose loops are OpenMP target regions
   (`#pragma omp target teams loop collapse(...) device(deviceNumber)`). The patches are copied to the device
-  with `exahype2::CopyCellDataGPU`, temporary arrays come from `tarch::accelerator::GPUMemoryManager`, and
+  with `exahype2::CopyCellDataGPU`, temporary arrays come from `tarch::memory::MemoryManager`, and
   the time step action set is the `UpdateCellGPU` one. Accelerated kernels have to be stateless: the PDE terms
   of the solver are called as static functions on the device, as the solver object does not exist there.
   A Peano which has not been configured with `--with-gpu` does not link with such kernels

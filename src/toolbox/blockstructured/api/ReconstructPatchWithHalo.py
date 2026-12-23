@@ -182,11 +182,11 @@ class ReconstructPatchWithHalo(ActionSet):
     if (QWithHaloDevice == 0){{
       assert(QDevice == 0);
       double* faceDataCPU = new double[Dimensions * 2 * faceSize];
-      double* faceDataGPU = tarch::accelerator::GPUMemoryManager::getInstance().allocate<double>(Dimensions * 2 * faceSize, 0);
+      double* faceDataGPU = tarch::memory::MemoryManager::getInstance().allocate<double>(Dimensions * 2 * faceSize, 0);
       for (int i = 0; i < Dimensions * 2; i++){{
         std::memcpy(&faceDataCPU[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
       }}
-        tarch::accelerator::GPUMemoryManager::copyData(&faceDataGPU, faceDataCPU, sizeof(double) * faceSize * Dimensions * 2, 0, -1);
+        tarch::memory::MemoryManager::getInstance().copyData(&faceDataGPU, faceDataCPU, sizeof(double) * faceSize * Dimensions * 2, 0, -1);
       }}
       cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_reconstructPatch(0, {RECONSTRUCTED_PATCH_ACCESSOR}.value, {CELL_ACCESSOR}.value, faceData);
     }} else {{

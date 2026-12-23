@@ -12,12 +12,6 @@
 #pragma omp requires unified_shared_memory
 #endif
 
-tarch::accelerator::GPUMemoryManager&
-tarch::accelerator::GPUMemoryManager::getInstance() {
-  static tarch::accelerator::GPUMemoryManager singleton;
-  return singleton;
-}
-
 tarch::accelerator::GPUMemoryManager::DevicePool::~DevicePool() {
   clear();
 }
@@ -89,7 +83,7 @@ std::string tarch::accelerator::GPUMemoryManager::toString() const {
 void tarch::accelerator::GPUMemoryManager::copyData(
   void*                          destination,
   void*                          source,
-  size_t                         length,
+  std::size_t                    length,
   tarch::accelerator::DeviceType destinationDevice,
   tarch::accelerator::DeviceType sourceDevice
 ) {

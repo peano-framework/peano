@@ -21,6 +21,13 @@ without a device argument:
 | `GPUMemoryManager`    | device memory; holds a `LegacyMemoryManager` for the bookkeeping   |
 | `LegacyMemoryManager` | the former free lists; baseline for measurements                   |
 
+- `MemoryManager` is the only singleton. It owns one manager for the host and one
+  for the devices, which it creates on first use and never destroys.
+- `resetMemoryManager()` replaces either manager, e.g. to return to
+  `LegacyMemoryManager`, as long as the previous one has no block in use. The
+  singleton owns the new manager and deletes the previous one.
+- Code calls `MemoryManager` only, for devices, too. `copyData()` is part of the
+  interface and a plain `memcpy` in the managers of main memory.
 - `GPUMemoryManager` cannot use the standard pool: that writes its bookkeeping
   into the memory which it manages, which fails for device memory.
 - The standard pool needs the size of a block to release it. A header of

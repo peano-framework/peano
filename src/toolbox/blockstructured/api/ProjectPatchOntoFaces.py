@@ -105,14 +105,14 @@ class ProjectPatchOntoFaces(ActionSet):
     if (QDevicenumber == 0){{
       // Data on device
       double* faceDataCPU = new double[Dimensions * 2 * faceSize];
-      double* faceDataGPU = tarch::accelerator::GPUMemoryManager::getInstance().allocate<double>(Dimensions * 2 * faceSize, 0);
+      double* faceDataGPU = tarch::memory::MemoryManager::getInstance().allocate<double>(Dimensions * 2 * faceSize, 0);
       for (int i = 0; i < Dimensions * 2; i++){{
         std::memcpy(&faceDataCPU[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
       }}
 
-      tarch::accelerator::GPUMemoryManager::copyData(faceDataGPU, faceDataCPU, sizeof(double) * faceSize * Dimensions * 2, 0, -1);
+      tarch::memory::MemoryManager::getInstance().copyData(faceDataGPU, faceDataCPU, sizeof(double) * faceSize * Dimensions * 2, 0, -1);
       cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_projectPatch(0, {CELL_ACCESSOR}.value, faceData);
-      tarch::accelerator::GPUMemoryManager::copyData(faceDataCPU, faceDataGPU, sizeof(double) * faceSize * Dimensions * 2, -1, 0);
+      tarch::memory::MemoryManager::getInstance().copyData(faceDataCPU, faceDataGPU, sizeof(double) * faceSize * Dimensions * 2, -1, 0);
 
       for (int i = 0; i < Dimensions * 2; i++){{
         std::memcpy({FACES_ACCESSOR}(i).value, &faceDataCPU[i * faceSize], sizeof(double) * faceSize);

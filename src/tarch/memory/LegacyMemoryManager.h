@@ -30,7 +30,7 @@ namespace tarch {
  *   standard pool resources do not.
  * - It serves as baseline to assess the standard pool.
  *
- * There is no singleton of this class. free() moves a block into the free list
+ * This is no singleton. free() moves a block into the free list
  * of its size. A single lock protects all lists. A subclass only has to specify
  * where new pages (memory blocks) come from and how they are returned, see
  * acquirePage() and releasePage().
@@ -201,4 +201,12 @@ class tarch::memory::LegacyMemoryManager: public tarch::memory::AbstractMemoryMa
     std::size_t getUsedMemory() const override;
 
     std::string toString() const override;
+
+    void copyData(
+      void*       destination,
+      void*       source,
+      std::size_t length,
+      DeviceType  destinationDevice,
+      DeviceType  sourceDevice
+    ) override;
 };

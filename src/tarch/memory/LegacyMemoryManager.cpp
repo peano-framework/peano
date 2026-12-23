@@ -194,3 +194,10 @@ std::string tarch::memory::LegacyMemoryManager::toString() const {
     << ",max-used=" << _maxUsedMemory << ")";
   return message.str();
 }
+
+
+void tarch::memory::LegacyMemoryManager::copyData(
+  void* destination, void* source, std::size_t length, DeviceType, DeviceType
+) {
+  std::memcpy(destination, source, length);
+}

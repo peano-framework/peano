@@ -14,7 +14,7 @@ namespace tarch {
 }
 
 /**
- * Singleton that manages persistent memory on the GPUs
+ * Manager of persistent memory on the GPUs
  *
  * The idea is that this is basically a heap rep for the GPU and that code
  * requiring GPU memory does not allocate this memory but instead grabs it
@@ -23,6 +23,10 @@ namespace tarch {
  *
  * It seems that memory allocation on GPUs is very slow with most OMP runtimes.
  * Therefore, it is reasonable to manage the GPU memory in the user space.
+ *
+ * This is no singleton. tarch::memory::MemoryManager owns the instance which
+ * serves Peano's requests for device memory, i.e. do not create one yourself
+ * but go through MemoryManager.
  *
  * See tarch::memory::AbstractMemoryManager for the interface. This class
  * serves devices only, i.e. use the routines with a device argument. The ones
@@ -57,15 +61,13 @@ class tarch::accelerator::GPUMemoryManager:
 
     DevicePool _devicePool;
 
-    GPUMemoryManager() = default;
-
     /**
      * The key under which the pool books the pages of a device.
      */
     static DevicePool::DeviceKey toKey(DeviceType device);
 
   public:
-    static GPUMemoryManager& getInstance();
+    GPUMemoryManager() = default;
 
     /**
      * Fails, as this class serves devices only.
@@ -107,13 +109,20 @@ class tarch::accelerator::GPUMemoryManager:
 
     std::string toString() const override;
 
-    static void copyData(
-      void*      destination,
-      void*      source,
-      size_t     length,
-      DeviceType destinationDevice,
-      DeviceType sourceDevice
-    );
+	/**
+	 * Copy data between devices
+	 *
+	 * If either destination or origin rank are involved, then this routine 
+	 * triggers host-device or device-device specific routines. Otherwise,
+	 * it degenerates to a sole memcpy on the host.
+	 */
+    void copyData(
+      void*       destination,
+      void*       source,
+      std::size_t length,
+      DeviceType  destinationDevice,
+      DeviceType  sourceDevice
+    ) override;
 };
 
 #endif

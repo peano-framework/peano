@@ -20,7 +20,7 @@ class tarch::memory::tests::MemoryManagerTest: public tarch::tests::TestCase {
   private:
     /**
      * Requests for the host, with and without the host as device, are served
-     * by PMRMemoryManager.
+     * by the host manager which the singleton owns.
      */
     void testDelegationToHost();
 
@@ -28,6 +28,11 @@ class tarch::memory::tests::MemoryManagerTest: public tarch::tests::TestCase {
      * tarch::allocateMemory() uses the pool with AllocationMode::Recycle only.
      */
     void testCentralAllocationRoutines();
+
+    /**
+     * Make a LegacyMemoryManager the host manager, and restore the default.
+     */
+    void testResetMemoryManager();
 
   public:
     MemoryManagerTest();
