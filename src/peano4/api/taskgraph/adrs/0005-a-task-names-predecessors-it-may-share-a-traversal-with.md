@@ -49,8 +49,11 @@ Why this is safe for the Finite Volumes:
 - The compiler cannot check the promise. Whoever changes an action set of the reconstruction, the
   update or the projection has to check it, e.g. a projection which writes face data in a cell
   event. If it is wrong, the code computes with wrong halos and nothing reports it.
-- A task which `Graph.insert_after()` puts between the update and the projection is not named. Such a
-  solver keeps two traversals, e.g. CCZ4 with constraint enforcement.
+- A task which `Graph.insert_after()` puts between the update and the projection is not named, i.e.
+  the solver keeps two traversals unless whoever inserts the task passes the mark on. CCZ4 does so
+  for its constraint enforcement (`CCZ4SolverBase._insert_constraint_enforcement()`), which changes
+  cell data only, in `touchCellFirstTime()`. `insert_after()` can not do it itself, as other
+  inserted tasks may read the faces.
 - The marks refer to the tasks of the original graph. The producer-consumer and assembly compilers
   work on copies, and their numbers of traversals do not change.
 - Finite Volumes and Runge-Kutta Finite Differences mirror each other (exahype2 ADR 0002), but we
