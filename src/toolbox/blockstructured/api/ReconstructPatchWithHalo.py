@@ -181,7 +181,8 @@ class ReconstructPatchWithHalo(ActionSet):
     #endif
     if (QWithHaloDevice == 0){{
       assert(QDevice == 0);
-      double* faceDataCPU = new double[Dimensions * 2 * faceSize];
+      double* faceDataCPU = ::tarch::allocateMemory<double>(
+        Dimensions * 2 * faceSize, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
       double* faceDataGPU = tarch::memory::MemoryManager::getInstance().allocate<double>(Dimensions * 2 * faceSize, 0);
       for (int i = 0; i < Dimensions * 2; i++){{
         std::memcpy(&faceDataCPU[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
@@ -189,13 +190,17 @@ class ReconstructPatchWithHalo(ActionSet):
         tarch::memory::MemoryManager::getInstance().copyData(&faceDataGPU, faceDataCPU, sizeof(double) * faceSize * Dimensions * 2, 0, -1);
       }}
       cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_reconstructPatch(0, {RECONSTRUCTED_PATCH_ACCESSOR}.value, {CELL_ACCESSOR}.value, faceData);
+      tarch::memory::MemoryManager::getInstance().free(faceDataGPU, 0);
+      ::tarch::freeMemory(faceDataCPU, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
     }} else {{
-      double* faceData = new double[2 * Dimensions * faceSize];
+      double* faceData = ::tarch::allocateMemory<double>(
+        2 * Dimensions * faceSize, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
       for (int i = 0; i < Dimensions * 2; i++){{
         std::memcpy(&faceData[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
         //faceData[i] = {FACES_ACCESSOR}(i).value;
       }}
       cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_reconstructPatch({RECONSTRUCTED_PATCH_ACCESSOR}.value, {CELL_ACCESSOR}.value, faceData);
+      ::tarch::freeMemory(faceData, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
     }}
 """
 
@@ -207,13 +212,14 @@ class ReconstructPatchWithHalo(ActionSet):
     #else
     constexpr int faceSize = {DOFS_PER_AXIS} * {DOFS_PER_AXIS} * {OVERLAP} * {UNKNOWNS} * 2;
     #endif
-    double* faceData = new double[2 * Dimensions * faceSize];
+    double* faceData = ::tarch::allocateMemory<double>(
+      2 * Dimensions * faceSize, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
     for (int i = 0; i < Dimensions * 2; i++){{
       std::memcpy(&faceData[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
       //faceData[i] = {FACES_ACCESSOR}(i).value;
     }}
     cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_reconstructPatch({RECONSTRUCTED_PATCH_ACCESSOR}.value, {CELL_ACCESSOR}.value, faceData);
-    delete[] faceData;
+    ::tarch::freeMemory(faceData, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
 """
   _Template_TouchCellFirstTime_Fill_Patch_CPU = """
     //

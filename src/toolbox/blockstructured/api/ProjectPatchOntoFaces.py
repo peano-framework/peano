@@ -104,7 +104,8 @@ class ProjectPatchOntoFaces(ActionSet):
     #endif
     if (QDevicenumber == 0){{
       // Data on device
-      double* faceDataCPU = new double[Dimensions * 2 * faceSize];
+      double* faceDataCPU = ::tarch::allocateMemory<double>(
+        Dimensions * 2 * faceSize, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
       double* faceDataGPU = tarch::memory::MemoryManager::getInstance().allocate<double>(Dimensions * 2 * faceSize, 0);
       for (int i = 0; i < Dimensions * 2; i++){{
         std::memcpy(&faceDataCPU[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
@@ -117,9 +118,12 @@ class ProjectPatchOntoFaces(ActionSet):
       for (int i = 0; i < Dimensions * 2; i++){{
         std::memcpy({FACES_ACCESSOR}(i).value, &faceDataCPU[i * faceSize], sizeof(double) * faceSize);
       }}
+      tarch::memory::MemoryManager::getInstance().free(faceDataGPU, 0);
+      ::tarch::freeMemory(faceDataCPU, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
     }} else{{
       // Data on host
-      double* faceData = new double[Dimensions * 2 * faceSize];
+      double* faceData = ::tarch::allocateMemory<double>(
+        Dimensions * 2 * faceSize, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
       for (int i = 0; i < Dimensions * 2; i++){{
         std::memcpy(&faceData[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
       }}
@@ -127,7 +131,7 @@ class ProjectPatchOntoFaces(ActionSet):
       for (int i = 0; i < Dimensions * 2; i++){{
         std::memcpy({FACES_ACCESSOR}(i).value, &faceData[i * faceSize], sizeof(double) * faceSize);
       }}
-      delete[] faceData;
+      ::tarch::freeMemory(faceData, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
     }}
 """
 
@@ -137,7 +141,8 @@ class ProjectPatchOntoFaces(ActionSet):
     #else
     constexpr int faceSize = {DOFS_PER_AXIS} * {DOFS_PER_AXIS} * {OVERLAP} * {UNKNOWNS} * 2;
     #endif
-    double* faceData = new double[Dimensions * 2 * faceSize];
+    double* faceData = ::tarch::allocateMemory<double>(
+      Dimensions * 2 * faceSize, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
     for (int i = 0; i < Dimensions * 2; i++){{
       std::memcpy(&faceData[i * faceSize], {FACES_ACCESSOR}(i).value, sizeof(double) * faceSize);
     }}
@@ -145,7 +150,7 @@ class ProjectPatchOntoFaces(ActionSet):
     for (int i = 0; i < Dimensions * 2; i++){{
       std::memcpy({FACES_ACCESSOR}(i).value, &faceData[i * faceSize], sizeof(double) * faceSize);
     }}
-    delete[] faceData;
+    ::tarch::freeMemory(faceData, ::tarch::MemoryLocation::Heap, ::tarch::accelerator::Device::HostDevice, ::tarch::memory::AllocationMode::Recycle);
 """
   __Template_TouchCellLastTime_Core = """
  // @todo Might want to use routine from Projection.h in toolbox.
