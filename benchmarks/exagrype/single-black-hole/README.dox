@@ -178,6 +178,13 @@ Some remarks:
   `--peano-directory <path to Peano>` to `single-black-hole.py` if the script is not run from within
   `benchmarks/exagrype/single-black-hole` (the studies script does this for you).
 
+<div align="center" style="background-color: #fcc ; padding: 10px; border: 1px solid green;">
+<b>Python environments.</b>
+Run the scripts of this benchmark inside Peano's virtual environment (<code>source .venv/bin/activate</code> in the Peano root first),
+and never install packages into your system Python.
+If <code>.venv</code> does not exist yet or <code>activate</code> fails, @ref page_installation_home "set it up first (section Python Configuration of the installation page)".
+</div>
+
 A first test whether everything works:
 
 ~~~~~~~~~~~~~~~~~~~~~~~
