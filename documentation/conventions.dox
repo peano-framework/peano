@@ -252,7 +252,7 @@ Peano's DSLs generate have decided to use the pool for their temporaries.
    libraries are not covered.
  - The pool serves tarch::MemoryLocation::Heap only. Device memory comes from
    tarch::accelerator::GPUMemoryManager.
- - The pool keeps blocks by their exact size. Check
+ - The pool keeps blocks and reuses them for requests of a similar size. Check
    tarch::memory::MemoryManager::getAllocatedMemory() if the size of your
    arrays changes from call to call.
 

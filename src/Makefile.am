@@ -61,7 +61,10 @@ Tarch_SOURCES = tarch/tarch.cpp \
 	tarch/accelerator/sycl/Device.cpp \
 	tarch/accelerator/sycl/GPUMemoryManager.cpp \
 	tarch/accelerator/hip/accelerator.cpp \
+	tarch/memory/AbstractMemoryManager.cpp \
+	tarch/memory/LegacyMemoryManager.cpp \
 	tarch/memory/MemoryManager.cpp \
+	tarch/memory/PMRMemoryManager.cpp \
 	tarch/multicore/BooleanSemaphore.cpp \
 	tarch/multicore/multicore.cpp \
 	tarch/multicore/Core.cpp \
@@ -147,7 +150,9 @@ Tarch_SOURCES = tarch/tarch.cpp \
 	tarch/mpi/DoubleMessage.cpp \
 	tarch/mpi/IntegerMessage.cpp \
 	tarch/mpi/StringMessage.cpp \
+	tarch/memory/tests/LegacyMemoryManagerTest.cpp \
 	tarch/memory/tests/MemoryManagerTest.cpp \
+	tarch/memory/tests/PMRMemoryManagerTest.cpp \
 	tarch/mpi/tests/StringTest.cpp \
 	tarch/multicore/tests/TaskTest.cpp \
 	tarch/logging/CommandLineLogger.cpp \
