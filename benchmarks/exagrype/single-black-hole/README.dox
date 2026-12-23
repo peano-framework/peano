@@ -193,7 +193,6 @@ python3 single-black-hole.py --scheme fv --variant profile --end-time 0.2 --outp
 cd test && ./single-black-hole
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-builds in about 20 s and finishes after about 4 s on eight cores.
 
 
 # Run the benchmark
@@ -250,14 +249,16 @@ smallest volume, one level makes the time step three times smaller.
 
 ## Study of numerical schemes
 
-The script studies-single-black-hole.py with the argument `schemes` builds and runs
+The script offers many numerical schemes:
 
 | Name | Scheme |
 | ---- | ------ |
-| fv-regular, fv-amr-1 | Finite Volumes (Rusanov, explicit Euler) on the regular mesh and with one additional level (radius 1) |
+| fv | Finite Volumes (Rusanov, explicit Euler) |
 | fd4-rk2, fd4-rk3, fd4-rk4 | Fourth-order Finite Differences with Runge-Kutta of order 2, 3 and 4 |
 | fd4-rk4-lopsided | fd4-rk4 plus lop-sided advection along the shift |
 | fd4-rk4-lopsided-ko | fd4-rk4-lopsided plus Kreiss-Oliger dissipation (sigma=8) |
+
+You find many of those setups in 
 
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 python3 studies-single-black-hole.py schemes --variant profile --work-directory studies-schemes
@@ -267,6 +268,53 @@ Each configuration is built into its own subdirectory; the results land in
 `studies-schemes/results-schemes.csv` (exit code and wall time per run) next to the console
 log of every run. As the README explains, the stationary solution is a stress test: a scheme
 that is not stable ends with a non-zero exit code or aborts early.
+
+
+# A first Finite Volume setup
+
+To see how the black hole evolves, we run Finite Volumes on a small domain
+and dump a snapshot every 0.2 time units. Restricting the snapshots to the patches
+along the x-axis (`--plot-along-x-axis`), i.e. through the puncture, keeps the
+files small. Start from the directory of the benchmark:
+
+~~~~~~~~~~~~~~~~~~~~~~~
+mkdir fv-profiles
+cd fv-profiles
+python3 ../single-black-hole.py --scheme fv --variant profile --domain-size 18 --volume-size 0.4 \
+  --end-time 1.0 --checkpoint-interval 0 --plot-interval 0.2 --plot-along-x-axis \
+  --load-balancing none --output-directory . --peano-directory ../../../../
+./single-black-hole
+cd ..
+~~~~~~~~~~~~~~~~~~~~~~~
+
+We generate and run within the output directory, as the snapshot index otherwise
+holds paths which the postprocessing cannot resolve.
+
+All snapshots are listed in `solution-CCZ4.peano-patch-file`.
+The script plot-profiles-single-black-hole.py samples every snapshot along the x-axis
+with Peano's point probe (@ref tarch::plotter) and plots the lapse and the conformal factor phi:
+
+~~~~~~~~~~~~~~~~~~~~~~~
+python3 plot-profiles-single-black-hole.py --directory fv-profiles
+~~~~~~~~~~~~~~~~~~~~~~~
+
+If you change the domain or the mesh, pass the new `--radius` (half the domain size)
+and `--volume-size` (the actual volume size, here 1/3) to the plot script, too.
+For the numbers of one snapshot as a csv file, use
+
+~~~~~~~~~~~~~~~~~~~~~~~
+python3 probe-single-black-hole.py --directory fv-profiles --list
+python3 probe-single-black-hole.py --directory fv-profiles --snapshot -1 \
+  --start -8.833 0.167 0.167 --end 8.833 0.167 0.167 --samples 54
+~~~~~~~~~~~~~~~~~~~~~~~
+
+@image html benchmarks/exagrype/single-black-hole/profiles-finite-volumes.png
+
+The initial data (t=0) has its minimum of both quantities at the puncture. Over
+the first time unit, this minimum fills in, while the solution further than
+about three length units from the black hole hardly changes. The domain of this
+illustration is far smaller and the time span far shorter than what the
+benchmark asks for, so do not read any physics into these curves.
 
 
 - @subpage benchmarks_exahype2_ccz4_single_black_hole_hpc_assessment
