@@ -43,7 +43,10 @@ def test_eigenvalue_is_computed_stored_and_reduced_before_the_time_step_size(
     assert cfl.entity == Task.GridEntity.GLOBAL_END_OF_STEP
     assert reduce.dependencies == [compute]
     assert reduce in cfl.dependencies
-    assert tasks[f"Probe_{exahype2.api.Solver.NumericalScheme.DYNAMIC_MESH_REFINEMENT_TASK_NAME}"].dependencies.count(reduce) == 1
+    # The refinement criterion reads the updated cells. It does not wait for
+    # the eigenvalue, nor for the projection onto the faces
+    refinement = tasks[f"Probe_{exahype2.api.Solver.NumericalScheme.DYNAMIC_MESH_REFINEMENT_TASK_NAME}"]
+    assert refinement.dependencies == [tasks["Probe_Update cell"]]
 
 
 def test_time_step_size_is_computed_after_the_roll_over(tmp_path):

@@ -315,3 +315,39 @@ def test_remove_redundant_edges_removes_shortcuts_only():
     assert b1.dependencies == [a]
     assert d.dependencies == [a]
     assert graph.remove_redundant_edges() == 0
+
+
+@pytest.mark.parametrize(
+    "scheme_factory, grid_construction_factory, anchor",
+    [
+        (
+            lambda solver: exahype2.api.fv.RusanovWithExplicitEuler(solver, patch_size=6),
+            _fv_grid,
+            "Update cell",
+        ),
+        (_runge_kutta, _runge_kutta_grid, "Complete time step"),
+    ],
+)
+def test_refinement_follows_the_constraint_enforcement(
+    scheme_factory, grid_construction_factory, anchor, tmp_path
+):
+    """!
+    The refinement criterion waits for the last update of the cell data. If
+    the constraint enforcement is inserted behind it, the enforcement is the
+    last update, i.e. the refinement is a successor of the enforcement and not
+    of the raw update.
+    """
+    import exagrype.api
+
+    _, tasks = _postprocessed_time_step(
+        scheme_factory,
+        grid_construction_factory,
+        exagrype.api.FOCCZ4Solver.EnforceCCZ4Constraint.OnlyFinalSolution,
+        tmp_path,
+    )
+    clip = tasks[f"Probe_Enforce CCZ4 constraints after {anchor}"]
+    refinement = tasks[
+        f"Probe_{exahype2.api.Solver.NumericalScheme.DYNAMIC_MESH_REFINEMENT_TASK_NAME}"
+    ]
+    assert clip.dependencies == [tasks[f"Probe_{anchor}"]]
+    assert refinement.dependencies == [clip]
