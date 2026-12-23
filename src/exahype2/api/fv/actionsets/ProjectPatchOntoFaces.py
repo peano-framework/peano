@@ -50,8 +50,8 @@ class ProjectPatchOntoFaces(toolbox.blockstructured.api.ProjectPatchOntoFaces):
             patch,
             patch_overlap_update,
             guard,
-            solver_name,
             includes,
+            solver_name=solver_name,
         )
 
     def get_action_set_name(self):

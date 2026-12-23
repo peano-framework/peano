@@ -30,7 +30,7 @@ class ProjectPatchOntoFaces(ActionSet):
   """
   
   
-  def __init__(self,patch,patch_overlap,guard,solver_name,additional_includes, add_assertions = True):
+  def __init__(self,patch,patch_overlap,guard,additional_includes, add_assertions = True, solver_name = None):
     super(ProjectPatchOntoFaces,self).__init__(descend_invocation_order=1,parallel=False)
     self.d = {}
     if patch_overlap.dim[0] % 2 != 0:
@@ -207,9 +207,10 @@ class ProjectPatchOntoFaces(ActionSet):
       result  = self.__Template_TouchCellLastTime_Preamble.format(**self.d)
       if self.persistent_gpu_data_enabled:
         result += self.__Template_TouchCellLastTime_Core_DSL_persistent_data.format(**self.d)
-      else:
+      elif self.solver_name is not None:
         result += self.__Template_TouchCellLastTime_Core_DSL.format(**self.d)
-        #result += self.__Template_TouchCellLastTime_Core.format(**self.d)
+      else:
+        result += self.__Template_TouchCellLastTime_Core.format(**self.d)
       result += self.__Template_TouchCellLastTime_Epilogue.format(**self.d)
       pass 
     return result
@@ -226,8 +227,10 @@ class ProjectPatchOntoFaces(ActionSet):
 
 
   def get_includes(self):
-    return f"""
+    kernels = ""
+    if self.solver_name is not None:
+      kernels = f'#include "kernels/{self.solver_name}_projectPatch.h"\n'
+    return """
 #include "peano4/utils/Loop.h"
 #include "toolbox/blockstructured/Enumeration.h"
-#include "kernels/{self.solver_name}_projectPatch.h"
-""" + self.additional_includes
+""" + kernels + self.additional_includes

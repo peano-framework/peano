@@ -34,10 +34,10 @@ class ReconstructPatchWithHalo(ActionSet):
                patch,
                patch_overlap,
                reconstructed_patch,
-               solver_name: str,
                guard="true",
                add_assertions_to_halo_exchange = True,
-               additional_includes = ""
+               additional_includes = "",
+               solver_name: str = None
                ):
     """!
 
@@ -293,11 +293,12 @@ class ReconstructPatchWithHalo(ActionSet):
       self._add_action_set_entries_to_dictionary(d)
       if self.persistent_gpu_data_enabled:
         result = self._Template_TouchCellFirstTime_Fill_Reconstruct_Patch_DSL_persistent_data.format(**d)
-      else:
+      elif self.solver_name is not None:
         result = self._Template_TouchCellFirstTime_Fill_Reconstruct_Patch_DSL.format(**d)
-        #result  = self._Template_TouchCellFirstTime_Preamble.format(**d)
-        #result += self._Template_TouchCellFirstTime_Fill_Patch_CPU.format(**d)
-        #result += self._Template_TouchCellFirstTime_Fill_Halos_CPU.format(**d)
+      else:
+        result  = self._Template_TouchCellFirstTime_Preamble.format(**d)
+        result += self._Template_TouchCellFirstTime_Fill_Patch_CPU.format(**d)
+        result += self._Template_TouchCellFirstTime_Fill_Halos_CPU.format(**d)
       result += self._Template_TouchCellFirstTime_Epilogue.format(**d)
       pass
     return result
