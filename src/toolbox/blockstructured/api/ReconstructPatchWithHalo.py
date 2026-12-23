@@ -213,6 +213,7 @@ class ReconstructPatchWithHalo(ActionSet):
       //faceData[i] = {FACES_ACCESSOR}(i).value;
     }}
     cpp::cell_data_nested_temporaries_flattened::{SOLVER_NAME}_reconstructPatch({RECONSTRUCTED_PATCH_ACCESSOR}.value, {CELL_ACCESSOR}.value, faceData);
+    delete[] faceData;
 """
   _Template_TouchCellFirstTime_Fill_Patch_CPU = """
     //
