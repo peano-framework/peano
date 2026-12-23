@@ -25,7 +25,7 @@ class ProjectPatchOntoFaces(toolbox.blockstructured.api.ProjectPatchOntoFaces):
 
     """
 
-    def __init__(self, patch, patch_overlap_update, guard, solver_name, includes):
+    def __init__(self, patch, patch_overlap_update, guard, includes):
         """!
 
         patch: peano4.api.datamodel.Patch
@@ -51,7 +51,6 @@ class ProjectPatchOntoFaces(toolbox.blockstructured.api.ProjectPatchOntoFaces):
             patch_overlap_update,
             guard,
             includes,
-            solver_name=solver_name,
         )
 
     def get_action_set_name(self):
