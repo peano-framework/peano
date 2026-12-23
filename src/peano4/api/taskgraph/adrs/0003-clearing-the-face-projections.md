@@ -11,7 +11,7 @@ restricts with averaging. No clearing task exists anymore.
 
 The separate task relied on every compiler to put it into the traversal of the projection, as
 the update patch is `TEMPORARY`. Only fusing compilers did. `sequential` split the two tasks in
-the time step and in the mesh adaptation, and so did `producer-consumer` and
+the time step and in the mesh adaptation, and so did `producer-consumer-sequential` and
 `producer-consumer-chains-sequential`; `producer-consumer-fusion` and `producer-consumer-chains-fusion`
 split them in the time step. The restriction then accumulated onto uninitialised memory.
 

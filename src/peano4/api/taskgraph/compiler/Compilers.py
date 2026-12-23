@@ -20,7 +20,7 @@ from . import CellTaskProducerConsumer, CellTaskProducerConsumerWithPersistentGP
 COMPILERS = {
     "sequential": Sequential.translate,
     "fusion": FuseSteps.translate,
-    "producer-consumer": CellTaskProducerConsumer.translate_with_sequential,
+    "producer-consumer-sequential": CellTaskProducerConsumer.translate_with_sequential,
     "producer-consumer-fusion": CellTaskProducerConsumer.translate_with_fusion,
     "producer-consumer-chains-fusion": CellTaskProducerConsumer.translate_with_chains_and_fusion,
     "producer-consumer-chains-sequential": CellTaskProducerConsumer.translate_with_chains_and_sequential,
