@@ -213,6 +213,9 @@ def _translate(
       per wrapped action set. If the cell's task labels hold valid task
       numbers, it waits for the tasks, returns the numbers to the task
       enumerator and resets the labels to NoNumber=-1.
+      @ref peano4.api.taskgraph.Graph.Graph.prune_transitive_dependencies()
+      then combines the cousins of a consumer and drops the waits which other
+      waits imply.
     - All other events of the wrapped action sets remain within the
       producer.
 
@@ -311,6 +314,7 @@ def _translate(
         )
         if _spawn_tasks(split_tasks, task_labels) > 0:
             peano_project.datamodel.add_cell(task_labels)
+            producer_consumer_graph.prune_transitive_dependencies()
 
     non_fusable_task_pairs = [
         (producer, consumer) for _, producer, consumer in split_tasks
