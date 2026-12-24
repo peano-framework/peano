@@ -114,7 +114,14 @@ class WaitForCellTaskActionSet(ActionSet):
         return f"fineGridCell{self.producer_action_sets[0]._task_labels_name}"
 
     def _number(self, attribute_name: str) -> str:
-        """!C++ which reads the task number of the label with the given name"""
+        """!
+
+        C++ which reads the task number from a task label
+
+        @param attribute_name: str
+          Name of the task label attribute.
+
+        """
         accessor = self.producer_action_sets[0]._accessor(attribute_name)
         return f"{self._task_label_accessor()}.get{accessor}()"
 

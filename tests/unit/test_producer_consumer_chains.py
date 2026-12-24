@@ -1,3 +1,5 @@
+import pytest
+
 from peano4.api.solversteps.ActionSet import ActionSet
 from peano4.api.taskgraph import Graph, Task
 from peano4.api.taskgraph.compiler import CellTaskProducerConsumer
@@ -105,13 +107,57 @@ def test_merged_task_keeps_predecessors_and_successors():
     assert after_copy.dependencies == [chain]
 
 
-def test_task_with_two_successors_is_not_merged():
+def test_task_is_merged_into_a_predecessor_with_further_successors():
     patch = _Submodel("patch")
-    a, b, c = (_cell_task(name, patch) for name in "abc")
+    a, b = _cell_task("a", patch), _cell_task("b", patch)
+    other = Task(name="other", entity=FACE)
     b.add_dependency(a)
-    c.add_dependency(a)
+    other.add_dependency(a)
 
-    assert len(CellTaskProducerConsumer._merge_chains(_graph(a, b, c)).tasks) == 3
+    merged = CellTaskProducerConsumer._merge_chains(_graph(a, b, other))
+
+    chain, other_copy = merged.tasks
+    assert chain.name == a.name + Separator + b.name
+    assert other_copy.dependencies == [chain]
+
+
+def _marked_graph(depends_on_both: bool):
+    """! a feeds b and a face task which may share a traversal with a"""
+    patch = _Submodel("patch")
+    a, b = _cell_task("a", patch), _cell_task("b", patch)
+    other = Task(name="other", entity=FACE)
+    b.add_dependency(a)
+    other.add_dependency(b if depends_on_both else a)
+    other.may_share_traversal_with(a)
+    return _graph(a, b, other), other
+
+
+@pytest.mark.parametrize("depends_on_both", [False, True])
+def test_marks_move_to_the_merged_task_only_if_they_cover_it(depends_on_both):
+    graph, original = _marked_graph(depends_on_both)
+    marks = list(original.fusable_predecessors)
+
+    merged = CellTaskProducerConsumer._merge_chains(graph)
+
+    chain, other = merged.tasks
+    assert (chain in other.fusable_predecessors) is not depends_on_both
+    assert original.fusable_predecessors == marks
+
+
+def test_split_translates_marks_onto_the_consumer():
+    patch = _Submodel("patch")
+    a = _cell_task("a", patch)
+    other = Task(name="other", entity=FACE)
+    other.add_dependency(a)
+    other.may_share_traversal_with(a)
+
+    result, [(_, _, consumer)] = CellTaskProducerConsumer._split_cell_tasks(
+        _graph(a, other)
+    )
+
+    other_copy = [task for task in result.tasks if task.name == "other"][0]
+    assert other_copy.fusable_predecessors == [consumer]
+    assert other.fusable_predecessors == [a]
 
 
 def test_task_with_two_predecessors_is_not_merged():
@@ -192,7 +238,7 @@ def _chain_of_spawned_tasks():
     """! Two chained action sets whose tasks the consumer waits for"""
     producers = []
     previous = None
-    for index, name in enumerate(["A", "B"]):
+    for name in ["A", "B"]:
         labels = [f"{name}{suffix}" for suffix in ("First", "Last", "Children")]
         producers.append(
             CellTaskProducerConsumer.SpawnCellTaskActionSet(

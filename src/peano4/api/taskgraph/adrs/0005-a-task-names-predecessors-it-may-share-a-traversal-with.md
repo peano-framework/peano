@@ -54,8 +54,12 @@ Why this is safe for the Finite Volumes:
   for its constraint enforcement (`CCZ4SolverBase._insert_constraint_enforcement()`), which changes
   cell data only, in `touchCellFirstTime()`. `insert_after()` can not do it itself, as other
   inserted tasks may read the faces.
-- The marks refer to the tasks of the original graph. The producer-consumer and assembly compilers
-  work on copies, and their numbers of traversals do not change.
+- The marks refer to the tasks of the original graph. The assembly compilers work on copies, and
+  their numbers of traversals do not change. The producer-consumer compilers translate the marks
+  onto their copies: A mark on a split task names its consumer. Merged chains take over the mark
+  if the marked task names each part it depends on. For the explicit Finite Volume time step of
+  CCZ4, `producer-consumer-chains-fusion` thus needs two instead of three traversals, together
+  with merging a task into its predecessor even if that has further successors.
 - Finite Volumes and Runge-Kutta Finite Differences mirror each other (exahype2 ADR 0002), but we
   have not marked the latter: each stage needs a check of its own, which we have not done. The
   optimistic Finite Volumes are not marked either, as they cannot generate code at the moment
@@ -71,3 +75,9 @@ Why this is safe for the Finite Volumes:
   719 time steps in which the mesh coarsens and refines again (729, 409, 697, 729 cells). The order
   of the patches within the plot files differs.
 - Not run: periodic and Sommerfeld boundary conditions, CCZ4, auxiliary variables, MPI, 3d.
+- Translation of the marks onto the copies (`producer-consumer-chains-fusion` against `fusion`):
+  same time stamps, meshes and values for the CCZ4 gauge wave with constraint enforcement (Finite
+  Volumes and `rk4fd4`, periodic, one tree and eight trees), the single black hole with Sommerfeld
+  boundaries (Finite Volumes, regular grid) and the Euler point source with AMR (mesh coarsening
+  from 729 to 505 cells, one tree and eight trees). Not run: MPI, auxiliary variables, refined 3d
+  meshes.
