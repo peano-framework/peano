@@ -10,7 +10,6 @@ import toolbox.blockstructured.api
 import toolbox.loadbalancing.api.actionsets
 import exahype2.api
 from exahype2.api import Target, OutputLanguage, MemoryLayout, IncludeMLIRFunctions, KernelConfiguration, KernelFusion
-from toolbox.blockstructured.api import ReconstructPatchWithHaloGenerator, ProjectPatchOntoFacesGenerator
 from collections import OrderedDict
 
 # This solver is using the rewritten version
@@ -594,12 +593,6 @@ class RusanovWithExplicitEulerGenerator(Solver.NumericalScheme.NumericalSchemeGe
         InitialConditionsGenerator(self._solver, self._initial_conditions_configurations()).construct_output(
             exahype2_project, peano_project, time_step, add_global_tasks
         )
-        ReconstructPatchWithHaloGenerator(self._solver).construct_output(
-            exahype2_project, peano_project, time_step, add_global_tasks
-        )
-        ProjectPatchOntoFacesGenerator(self._solver).construct_output(
-            exahype2_project, peano_project, time_step, add_global_tasks
-        )
         self.__create_time_step_functions(exahype2_project, peano_project)
         
         reconstruction_task         = peano4.api.taskgraph.Task(name=f"{self._solver.name}_{Solver.NumericalScheme.RECONSTRUCTION_TASK_NAME}", entity=peano4.api.taskgraph.Task.GridEntity.CELL)
@@ -640,10 +633,9 @@ class RusanovWithExplicitEulerGenerator(Solver.NumericalScheme.NumericalSchemeGe
                 patch=self._solver._patch,
                 patch_overlap=self._solver._patch_overlap_current_time_step,
                 reconstructed_patch=self._solver._patch_with_halo,
-                solver_name=self._solver.name,
                 guard=self._solver.grid_selector.createCellGuard(),
                 add_assertions_to_halo_exchange=False,
-                additional_includes=self._solver._get_default_includes() + self._solver.user_solver_includes + f"#include \"kernels/{self._solver.name}_reconstructPatch.h\"\n",
+                additional_includes=self._solver._get_default_includes() + self._solver.user_solver_includes,
             )
         )
         ## Set the ghost volumes along the domain boundary before the reconstruction reads them.
@@ -757,7 +749,6 @@ class RusanovWithExplicitEulerGenerator(Solver.NumericalScheme.NumericalSchemeGe
                 self._solver._patch,
                 self._solver._patch_overlap_update,
                 guard=self._solver.grid_selector.createCellGuard(),
-                solver_name=self._solver.name,
                 includes=self._solver._get_default_includes() + self._solver.user_solver_includes,
             )
         )
