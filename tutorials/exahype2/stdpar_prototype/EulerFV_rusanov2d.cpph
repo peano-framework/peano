@@ -1,0 +1,427 @@
+#include "EulerFV_rusanov2d.h"
+#pragma push_macro("validate")
+#undef validate
+#include <algorithm>
+#include <execution>
+#include <ranges>
+#pragma pop_macro("validate")
+#include "EulerFVPhysics.h"
+namespace tutorials::exahype2::euler {
+template <int NV,int H,int NumberOfUnknowns,int NumberOfAuxiliaryVariables>
+    void EulerFV_timeStepWithRusanov(::exahype2::CellData<double, double>& patchData, const ::exahype2::fv::rusanov::FluxFunctor& flux, const ::exahype2::fv::rusanov::MaxEigenvalueFunctor& maxEigenvalue) {
+        long N = patchData.numberOfCells;
+        double* t = patchData.t;
+        constexpr long inputSize  = (NV + 2 * H) * (NV + 2 * H) * (NumberOfUnknowns + NumberOfAuxiliaryVariables);
+        constexpr long outputSize = NV * NV * (NumberOfUnknowns + NumberOfAuxiliaryVariables);
+        double* dt = new double[N];
+        tarch::la::Vector<2, double>* h = new tarch::la::Vector<2, double>[N];
+        tarch::la::Vector<2, double>* x = new tarch::la::Vector<2, double>[N];
+        double** input = new double*[N];
+        double** output = new double*[N];
+        for (int i = 0; i < N; i++) {
+            dt[i] = patchData.dt[i];
+            h[i] = patchData.cellSize[i];
+            x[i] = patchData.cellCentre[i];
+            input[i] = new double[inputSize];
+            output[i] = new double[outputSize];
+            std::copy(patchData.QIn[i], patchData.QIn[i] + inputSize, input[i]);
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < ((NumberOfUnknowns + NumberOfAuxiliaryVariables) - 0); l++) {
+                    output[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * k)) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * NV) * j))] = input[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + H))) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + H)))];
+                }
+            });
+        }
+
+        
+        // The Rusanov flux at a face needs the eigenvalues of both adjacent
+        // volumes, i.e. the patch volumes plus the one halo layer across each
+        // face along the normal. We never evaluate the remaining halo (edges,
+        // corners), which holds no valid data.
+        double** maxEigenvaluesX = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            maxEigenvaluesX[i] = new double[((NV * ((NV + 1) + 1)) * 1)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * (NV + 2));
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * (NV + 2));
+                const int  j = (idx / (NV + 2)) % NV;
+                const int  k = idx % (NV + 2);
+                maxEigenvalueGPU(&input[i][(((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + ((- 1) + H))) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + H)))], x[i], 0, &maxEigenvaluesX[i][(k + (((NV + 1) + 1) * j))]);
+            });
+        }
+        double** maxEigenvaluesY = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            maxEigenvaluesY[i] = new double[((((NV + 1) + 1) * NV) * 1)];
+        }
+        {
+            auto r = std::views::iota(0L, N * (NV + 2) * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / ((NV + 2) * NV);
+                const int  j = (idx / NV) % (NV + 2);
+                const int  k = idx % NV;
+                maxEigenvalueGPU(&input[i][(((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + H)) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + ((- 1) + H))))], x[i], 1, &maxEigenvaluesY[i][(k + (NV * j))]);
+            });
+        }
+        double** lambdaLeft = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            lambdaLeft[i] = new double[((NV * ((NV - 1) + 1)) * 1)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < 1; l++) {
+                    lambdaLeft[i][(k + (((NV - 1) + 1) * j))] = std::max(maxEigenvaluesX[i][((k + ((- 1) + 1)) + (((NV + 1) + 1) * j))], maxEigenvaluesX[i][((k + 1) + (((NV + 1) + 1) * j))]);;
+                }
+            });
+        }
+        double** lambdaRight = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            lambdaRight[i] = new double[((NV * NV) * 1)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < 1; l++) {
+                    lambdaRight[i][(k + (NV * j))] = std::max(maxEigenvaluesX[i][((k + 1) + (((NV + 1) + 1) * j))], maxEigenvaluesX[i][((k + (1 + 1)) + (((NV + 1) + 1) * j))]);;
+                }
+            });
+        }
+        double** lambdaBottom = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            lambdaBottom[i] = new double[((((NV - 1) + 1) * NV) * 1)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < 1; l++) {
+                    lambdaBottom[i][(k + (NV * j))] = std::max(maxEigenvaluesY[i][(k + (NV * (j + ((- 1) + 1))))], maxEigenvaluesY[i][(k + (NV * (j + 1)))]);;
+                }
+            });
+        }
+        double** lambdaTop = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            lambdaTop[i] = new double[((NV * NV) * 1)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < 1; l++) {
+                    lambdaTop[i][(k + (NV * j))] = std::max(maxEigenvaluesY[i][(k + (NV * (j + 1)))], maxEigenvaluesY[i][(k + (NV * (j + (1 + 1))))]);;
+                }
+            });
+        }
+        double** fluxLeft = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            fluxLeft[i] = new double[((NV * ((NV - 1) + 1)) * NumberOfUnknowns)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < (NumberOfUnknowns - 0); l++) {
+                    fluxLeft[i][((l + (NumberOfUnknowns * k)) + ((NumberOfUnknowns * ((NV - 1) + 1)) * j))] = (((- 1.0) * lambdaLeft[i][(k + (((NV - 1) + 1) * j))]) * (input[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + H))) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + H)))] - input[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + ((- 1) + H)))) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + H)))]));
+                }
+            });
+        }
+        double** fluxRight = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            fluxRight[i] = new double[((NV * NV) * NumberOfUnknowns)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < (NumberOfUnknowns - 0); l++) {
+                    fluxRight[i][((l + (NumberOfUnknowns * k)) + ((NumberOfUnknowns * NV) * j))] = (((- 1.0) * lambdaRight[i][(k + (NV * j))]) * (input[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + (1 + H)))) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + H)))] - input[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + H))) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + H)))]));
+                }
+            });
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < (NumberOfUnknowns - 0); l++) {
+                    output[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * k)) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * NV) * j))] = (output[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * k)) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * NV) * j))] + ((((dt[i] / h[i](0)) * (fluxLeft[i][((l + (NumberOfUnknowns * k)) + ((NumberOfUnknowns * ((NV - 1) + 1)) * j))] - fluxRight[i][((l + (NumberOfUnknowns * k)) + ((NumberOfUnknowns * NV) * j))])) * NV) * 0.5));
+                }
+            });
+        }
+        double** fluxBottom = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            fluxBottom[i] = new double[((((NV - 1) + 1) * NV) * NumberOfUnknowns)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < (NumberOfUnknowns - 0); l++) {
+                    fluxBottom[i][((l + (NumberOfUnknowns * k)) + ((NumberOfUnknowns * NV) * j))] = (((- 1.0) * lambdaBottom[i][(k + (NV * j))]) * (input[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + H))) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + H)))] - input[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + H))) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + ((- 1) + H))))]));
+                }
+            });
+        }
+        double** fluxTop = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            fluxTop[i] = new double[((NV * NV) * NumberOfUnknowns)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < (NumberOfUnknowns - 0); l++) {
+                    fluxTop[i][((l + (NumberOfUnknowns * k)) + ((NumberOfUnknowns * NV) * j))] = (((- 1.0) * lambdaTop[i][(k + (NV * j))]) * (input[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + H))) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + (1 + H))))] - input[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + H))) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + H)))]));
+                }
+            });
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < (NumberOfUnknowns - 0); l++) {
+                    output[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * k)) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * NV) * j))] = (output[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * k)) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * NV) * j))] + ((((dt[i] / h[i](1)) * (fluxBottom[i][((l + (NumberOfUnknowns * k)) + ((NumberOfUnknowns * NV) * j))] - fluxTop[i][((l + (NumberOfUnknowns * k)) + ((NumberOfUnknowns * NV) * j))])) * NV) * 0.5));
+                }
+            });
+        }
+        double** flux_x = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            flux_x[i] = new double[((NV * ((NV + H) + H)) * NumberOfUnknowns)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * (NV + 2 * H));
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * (NV + 2 * H));
+                const int  j = (idx / (NV + 2 * H)) % NV;
+                const int  k = idx % (NV + 2 * H);
+                fluxGPU(&input[i][(((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + ((- 1) + H))) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + H)))], x[i], 0, &flux_x[i][((NumberOfUnknowns * k) + ((NumberOfUnknowns * ((NV + H) + H)) * j))]);
+            });
+        }
+        double** flux_y = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            flux_y[i] = new double[((((NV + H) + H) * NV) * NumberOfUnknowns)];
+        }
+        {
+            auto r = std::views::iota(0L, N * (NV + 2 * H) * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / ((NV + 2 * H) * NV);
+                const int  j = (idx / NV) % (NV + 2 * H);
+                const int  k = idx % NV;
+                fluxGPU(&input[i][(((NumberOfUnknowns + NumberOfAuxiliaryVariables) * (k + H)) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * ((NV + H) + H)) * (j + ((- 1) + H))))], x[i], 1, &flux_y[i][((NumberOfUnknowns * k) + ((NumberOfUnknowns * NV) * j))]);
+            });
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < (NumberOfUnknowns - 0); l++) {
+                    output[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * k)) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * NV) * j))] = (output[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * k)) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * NV) * j))] + ((((0.5 * NV) * dt[i]) / h[i](0)) * (flux_x[i][((l + (NumberOfUnknowns * (k + ((- 1) + H)))) + ((NumberOfUnknowns * ((NV + H) + H)) * j))] - flux_x[i][((l + (NumberOfUnknowns * (k + (1 + H)))) + ((NumberOfUnknowns * ((NV + H) + H)) * j))])));
+                }
+            });
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < (NumberOfUnknowns - 0); l++) {
+                    output[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * k)) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * NV) * j))] = (output[i][((l + ((NumberOfUnknowns + NumberOfAuxiliaryVariables) * k)) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * NV) * j))] + ((((0.5 * NV) * dt[i]) / h[i](1)) * (flux_y[i][((l + (NumberOfUnknowns * k)) + ((NumberOfUnknowns * NV) * (j + ((- 1) + H))))] - flux_y[i][((l + (NumberOfUnknowns * k)) + ((NumberOfUnknowns * NV) * (j + (1 + H))))])));
+                }
+            });
+        }
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] maxEigenvaluesX[i];
+        }
+        delete[] maxEigenvaluesX;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] maxEigenvaluesY[i];
+        }
+        delete[] maxEigenvaluesY;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] lambdaLeft[i];
+        }
+        delete[] lambdaLeft;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] lambdaRight[i];
+        }
+        delete[] lambdaRight;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] lambdaBottom[i];
+        }
+        delete[] lambdaBottom;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] lambdaTop[i];
+        }
+        delete[] lambdaTop;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] fluxLeft[i];
+        }
+        delete[] fluxLeft;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] fluxRight[i];
+        }
+        delete[] fluxRight;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] fluxBottom[i];
+        }
+        delete[] fluxBottom;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] fluxTop[i];
+        }
+        delete[] fluxTop;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] flux_x[i];
+        }
+        delete[] flux_x;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] flux_y[i];
+        }
+        delete[] flux_y;
+        for (int i = 0; i < N; i++) {
+            std::copy(output[i], output[i] + outputSize, patchData.QOut[i]);
+            delete[] input[i];
+            delete[] output[i];
+        }
+        delete[] input;
+        delete[] output;
+        delete[] dt;
+        delete[] h;
+        delete[] x;
+    }
+}
+namespace tutorials::exahype2::euler {
+template <int NV,int H,int NumberOfUnknowns,int NumberOfAuxiliaryVariables>
+    void EulerFV_timeStepWithRusanov(::exahype2::CellData<double, double>& patchData, const ::exahype2::fv::rusanov::FluxFunctor& flux, const ::exahype2::fv::rusanov::MaxEigenvalueFunctor& maxEigenvalue, tarch::timing::Measurement& measurement) {
+tarch::timing::Watch watch("tutorials::exahype2::euler", "EulerFV_timeStepWithRusanov", false, true);
+EulerFV_timeStepWithRusanov<NV,H,NumberOfUnknowns,NumberOfAuxiliaryVariables>(patchData,flux,maxEigenvalue);
+watch.stop();
+measurement.setValue(watch.getCalendarTime());
+    }
+}
+namespace tutorials::exahype2::euler {
+template <int NV,int H,int NumberOfUnknowns,int NumberOfAuxiliaryVariables>
+    void EulerFV_maxEigenvalueOverPatch(::exahype2::CellData<double, double>& patchData, const ::exahype2::fv::rusanov::FluxFunctor& flux, const ::exahype2::fv::rusanov::MaxEigenvalueFunctor& maxEigenvalue) {
+        long N = patchData.numberOfCells;
+        constexpr long inputSize = NV * NV * (NumberOfUnknowns + NumberOfAuxiliaryVariables);
+        tarch::la::Vector<2, double>* x = new tarch::la::Vector<2, double>[N];
+        double* maxEigenvalues = new double[N];
+        double** input = new double*[N];
+        for (int i = 0; i < N; i++) {
+            x[i] = patchData.cellCentre[i];
+            input[i] = new double[inputSize];
+            std::copy(patchData.QIn[i], patchData.QIn[i] + inputSize, input[i]);
+        }
+        double** maxEigenvaluesX = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            maxEigenvaluesX[i] = new double[((NV * NV) * 1)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                maxEigenvalueGPU(&input[i][(((NumberOfUnknowns + NumberOfAuxiliaryVariables) * k) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * NV) * j))], x[i], 0, &maxEigenvaluesX[i][(k + (NV * j))]);
+            });
+        }
+        double** maxEigenvaluesY = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            maxEigenvaluesY[i] = new double[((NV * NV) * 1)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                maxEigenvalueGPU(&input[i][(((NumberOfUnknowns + NumberOfAuxiliaryVariables) * k) + (((NumberOfUnknowns + NumberOfAuxiliaryVariables) * NV) * j))], x[i], 1, &maxEigenvaluesY[i][(k + (NV * j))]);
+            });
+        }
+        double** maxEigenvaluesPerVolume = new double*[(N - 0)];
+        for (int i = 0; i < (N - 0); i++) {
+            maxEigenvaluesPerVolume[i] = new double[((NV * NV) * 1)];
+        }
+        {
+            auto r = std::views::iota(0L, N * NV * NV);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long idx) {
+                const long i = idx / (NV * NV);
+                const int  j = (idx / NV) % NV;
+                const int  k = idx % NV;
+                for (int l = 0; l < 1; l++) {
+                    maxEigenvaluesPerVolume[i][(k + (NV * j))] = std::max(maxEigenvaluesX[i][(k + (NV * j))], maxEigenvaluesY[i][(k + (NV * j))]);;
+                }
+            });
+        }
+        {
+            auto r = std::views::iota(0L, N);
+            std::for_each(std::execution::par_unseq, r.begin(), r.end(), [=](long i) {
+                maxEigenvalues[i] = 0.0;
+                for (int j = 0; j < NV; j++) {
+                    for (int k = 0; k < NV; k++) {
+                        for (int l = 0; l < 1; l++) {
+                            maxEigenvalues[i] = std::max(maxEigenvalues[i], maxEigenvaluesPerVolume[i][(k + (NV * j))]);;
+                        }
+                    }
+                }
+            });
+        }
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] maxEigenvaluesX[i];
+        }
+        delete[] maxEigenvaluesX;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] maxEigenvaluesY[i];
+        }
+        delete[] maxEigenvaluesY;
+        for (int i = 0; i < (N - 0); i++) {
+            delete[] maxEigenvaluesPerVolume[i];
+        }
+        delete[] maxEigenvaluesPerVolume;
+        for (int i = 0; i < N; i++) {
+            patchData.maxEigenvalue[i] = maxEigenvalues[i];
+            delete[] input[i];
+        }
+        delete[] input;
+        delete[] maxEigenvalues;
+        delete[] x;
+    }
+}
+namespace tutorials::exahype2::euler {
+template <int NV,int H,int NumberOfUnknowns,int NumberOfAuxiliaryVariables>
+    void EulerFV_maxEigenvalueOverPatch(::exahype2::CellData<double, double>& patchData, const ::exahype2::fv::rusanov::FluxFunctor& flux, const ::exahype2::fv::rusanov::MaxEigenvalueFunctor& maxEigenvalue, tarch::timing::Measurement& measurement) {
+tarch::timing::Watch watch("tutorials::exahype2::euler", "EulerFV_maxEigenvalueOverPatch", false, true);
+EulerFV_maxEigenvalueOverPatch<NV,H,NumberOfUnknowns,NumberOfAuxiliaryVariables>(patchData,flux,maxEigenvalue);
+watch.stop();
+measurement.setValue(watch.getCalendarTime());
+    }
+}
