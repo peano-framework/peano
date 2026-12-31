@@ -701,10 +701,7 @@ class RusanovWithExplicitEulerGenerator(Solver.NumericalScheme.NumericalSchemeGe
         ## Determine the maximum eigenvalue of the updated patches, store it
         ## per cell and reduce it over all cells. The projection onto the faces
         ## depends on the update only, i.e. it runs in parallel to the
-        ## eigenvalue and its reduction. The update, the eigenvalue, the
-        ## reduction and the projection fold into one mesh traversal, whereas the
-        ## projection writes the face data which the reconstruction reads at the
-        ## beginning of that traversal
+        ## eigenvalue and its reduction
         compute_eigenvalue_task.add_dependency(update_cell_task)
         compute_eigenvalue_task.use_cell(self._solver._patch, peano4.api.taskgraph.Task.DataAccess.READ_AND_WRITE)
         compute_eigenvalue_task.use_cell(self._solver._max_eigenvalue, peano4.api.taskgraph.Task.DataAccess.WRITE)
@@ -758,8 +755,6 @@ class RusanovWithExplicitEulerGenerator(Solver.NumericalScheme.NumericalSchemeGe
         ## Peano destroys a hanging face right after the fine cell has
         ## projected onto it, and touches the coarse face for the last time
         ## after that, i.e. the coarse face is final when the roll over copies it.
-        ## The projection declares the face data of the current time step, so
-        ## the compiler does not fuse it into the traversal of the reconstruction.
         project_on_faces_task.add_action_set(self._solver.numerical_scheme.create_restriction_of_hanging_faces())
         ## The roll over is part of the projection, too. The face data of the
         ## projection (the update) is TEMPORARY, i.e. it lives within one mesh
@@ -783,6 +778,16 @@ class RusanovWithExplicitEulerGenerator(Solver.NumericalScheme.NumericalSchemeGe
         ## runs before the roll over has terminated
         ## (see src/exahype2/api/fv/adrs/0002-time-step-size-after-roll-over.md)
         compute_cfl_condition_task.add_dependency(project_on_faces_task)
+
+        ## One mesh traversal per time step: the roll over writes a face after
+        ## both adjacent cells have read it, and the clearing of the faces
+        ## needs nothing from the tasks in front
+        ## (see src/peano4/api/taskgraph/adrs/0005-a-task-names-predecessors-it-may-share-a-traversal-with.md)
+        project_on_faces_task.may_share_traversal_with(
+            reconstruction_task,
+            *auxiliary_reconstruction_tasks,
+            update_cell_task,
+        )
 
         # The load balancing is switched off throughout the time step, and
         # switched on again only at its very end, so it may then decide on
