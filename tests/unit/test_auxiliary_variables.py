@@ -332,18 +332,15 @@ def test_gpu_update_assembles_buffers_before_copying_to_the_device():
         "Bathymetry": types.SimpleNamespace(name="BathymetryHalo"),
         "Distortion": types.SimpleNamespace(name="DistortionHalo"),
     }
-    solver.compute_kernel_call = "kernel();"
-    body = exahype2.api.fv.actionsets.UpdateCellGPU(
-        solver, "true"
-    ).get_body_of_operation(
-        peano4.api.solversteps.ActionSet.OPERATION_TOUCH_CELL_FIRST_TIME
-    )
+    solver.single_task_kernel_call = "kernel();"
+    body = exahype2.api.fv.actionsets.UpdateCellGPU(solver, "true").get_code()
     # Stride of the kernels: three unknowns plus six auxiliary variables
     assert "int inputStride = 9 *" in body
     assert body.index("std::vector<double> kernelIn") < body.index("CopyCellDataGPU")
-    assert "fineGridCellBathymetryHalo.value[volume*1 + k]" in body
-    assert "fineGridCellDistortionHalo.value[volume*5 + k]" in body
-    assert body.index("copyBackAndDestroy") < body.rindex("kernelOut[volume*9 + k]")
+    # Each set has its size and its offset within a volume of the kernel input
+    assert "1, fineGridCellBathymetryHalo.value, 9, 3, kernelIn.data()" in body
+    assert "5, fineGridCellDistortionHalo.value, 9, 4, kernelIn.data()" in body
+    assert body.index("copyBackAndDestroy") < body.index("::exahype2::extractValues(")
 
 
 def test_fd4_reconstructs_the_halos_of_auxiliary_variables(tmp_path):
@@ -380,7 +377,7 @@ def test_fd4_reconstructs_the_halos_of_auxiliary_variables(tmp_path):
     # The kernels see the unknowns plus the auxiliary variables
     assert (
         "Probe_rightHandSideWithFD4<\n    6,\n    2,\n    3,\n    1\n>"
-        in solver.compute_kernel_call
+        in solver.single_task_kernel_call
     )
 
 
